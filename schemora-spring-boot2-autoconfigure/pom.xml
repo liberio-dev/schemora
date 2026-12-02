@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>dev.liberio</groupId>
+        <artifactId>schemora-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>schemora-spring-boot2-autoconfigure</artifactId>
+    <name>Liberio Schemora Spring Boot 2 Auto-configuration</name>
+    <description>Thin adapter wiring schemora-core into Spring Boot 2.x applications.</description>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Pins Spring versions for compiling and testing only. Users never see this BOM. -->
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot2.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>dev.liberio</groupId>
+            <artifactId>schemora-core</artifactId>
+        </dependency>
+
+        <!-- optional: the user's application brings its own Spring Boot version -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+            <optional>true</optional>
+        </dependency>
+    </dependencies>
+</project>
