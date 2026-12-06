@@ -33,6 +33,9 @@
         <module>schemora-spring-boot2-starter</module>
         <module>schemora-spring-boot3-autoconfigure</module>
         <module>schemora-spring-boot3-starter</module>
+        <!-- example applications, never published -->
+        <module>schemora-sample-boot2</module>
+        <module>schemora-sample-boot3</module>
     </modules>
 
     <properties>
