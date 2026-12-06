@@ -1,0 +1,4 @@
+org.springframework.boot.env.EnvironmentPostProcessor=\
+dev.liberio.schemora.boot3.SchemoraFlywayEnvironmentPostProcessor
+org.springframework.boot.sql.init.dependency.DatabaseInitializerDetector=\
+dev.liberio.schemora.boot3.SchemoraDatabaseInitializerDetector

@@ -1,0 +1,61 @@
+name: CI
+
+# Branch flow: feature/* --PR--> staging (test the JARs in a real project) --> prod / main.
+# Publishing to Maven Central is ON HOLD until the Central namespace is set up; nothing here deploys anywhere.
+on:
+  push:
+    branches: [main, staging, prod]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The build always runs on JDK 21 (modules target Java 8 or 17 via maven.compiler.release).
+      # GitHub's Ubuntu runners also have Java 8 and 17 pre-installed (JAVA_HOME_8_X64, JAVA_HOME_17_X64).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test everything (PostgreSQL, SQL Server, MySQL, MariaDB via Docker)
+        run: mvn -B install
+
+      # Testcontainers silently skips database tests when Docker is unusable; in CI that must be a failure.
+      - name: Fail if any test was skipped
+        run: |
+          if grep -l 'skipped="[1-9]' */target/surefire-reports/TEST-*.xml; then
+            echo "::error::Tests were skipped (is Docker usable?)"; exit 1
+          fi
+
+      - name: Prove Java 8 support (core, Boot 2 adapter, Boot 2 sample on a real Java 8 JVM)
+        run: >
+          mvn -B test
+          -pl schemora-core,schemora-spring-boot2-autoconfigure,schemora-sample-boot2
+          -Djvm=$JAVA_HOME_8_X64/bin/java
+
+      - name: Prove Java 17 support (Boot 3 adapter and sample on Java 17)
+        run: >
+          mvn -B test
+          -pl schemora-spring-boot3-autoconfigure,schemora-sample-boot3
+          -Djvm=$JAVA_HOME_17_X64/bin/java
+
+      - name: Check the release build (sources, javadoc; no signing)
+        run: mvn -B -Prelease -Dgpg.skip -DskipTests package
+
+      # A ready-to-use Maven repository folder (POMs + JARs, samples excluded) for testing in another project.
+      # Download it from the run's "Artifacts" section, unzip, and point your project at it (see README).
+      - name: Bundle JARs as a Maven repository (staging / prod pushes only)
+        if: github.event_name == 'push' && (github.ref_name == 'staging' || github.ref_name == 'prod')
+        run: mvn -B deploy -DskipTests -DaltDeploymentRepository=bundle::file://${{ github.workspace }}/schemora-repo
+
+      - name: Upload the bundle
+        if: github.event_name == 'push' && (github.ref_name == 'staging' || github.ref_name == 'prod')
+        uses: actions/upload-artifact@v4
+        with:
+          name: schemora-maven-repo-${{ github.ref_name }}-${{ github.sha }}
+          path: schemora-repo
+          retention-days: 30
