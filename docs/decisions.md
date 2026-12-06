@@ -24,7 +24,11 @@ Status: **Decided**, **Proposed** (awaiting Tabish), **Open**.
 | B2 | Default `maven.compiler.release=8` in parent; Boot 3 autoconfigure and starter override to `17`. | Decided (Brief §7) | `release` (not `source`/`target`) also blocks use of newer JDK APIs such as `List.of()`. |
 | B3 | Build must run on JDK 21+; enforced by `maven-enforcer-plugin`. | Decided | `release 8` needs a JDK 9+ compiler and Boot 3 needs 17+. Without the rule, a Java 8 `JAVA_HOME` gives confusing errors. |
 | B4 | Spring Boot BOM imported **per autoconfigure module** (2.7.18 / 3.5.15), not in the parent. | Decided | Two Boot generations cannot share one parent BOM. A dependency's `dependencyManagement` never reaches users, so this does not force a version on them. |
-| B5 | `spring-boot-autoconfigure` is `optional` in autoconfigure modules; starters depend only on their autoconfigure module for now. | Decided (Brief §7) | The user brings their own Spring Boot. Whether starters should also pull `spring-boot-starter-jdbc` is decided in solution design. |
+| B5 | `spring-boot-autoconfigure` is `optional` in autoconfigure modules; starters depend only on their autoconfigure module (no `spring-boot-starter-jdbc`). | Decided (2026-12-06) | The user brings their own Spring Boot and DataSource; we don't force a connection pool on anyone. |
+| B7 | Boot 2 starter supports **Spring Boot 2.5–2.7** (tested on 2.7.18). | Decided (2026-12-06) | Migration ordering uses Spring Boot's `DatabaseInitializerDetector`, the same mechanism as Boot's own Flyway support, available since 2.5. Boot 2.0–2.4 are long end-of-life. |
+| B8 | Sample apps `schemora-sample-boot2/3` are reactor modules but never deployed (`maven.deploy.skip`, excluded from Central publishing). | Decided (2026-12-06) | They prove A11 on real JVMs and fat JARs. |
+| B9 | `release` profile adds sources/javadoc/GPG and the Central Publisher Portal plugin with `autoPublish=false`. Empty starters get placeholder sources/javadoc JARs. | Decided (2026-12-06) | Central requires them; manual "Publish" click keeps the first release deliberate. |
+| B10 | GitHub Actions CI: full build on JDK 21, plus tests re-run on real Java 8 and Java 17 JVMs. | Decided (2026-12-06) | Continuous proof of A11. |
 | B6 | Plugin versions pinned in parent `pluginManagement`. | Decided | Reproducible builds; Central publishing later needs predictable plugin behaviour. |
 
 ## Release 1 scope
@@ -62,6 +66,24 @@ Approved by Tabish on 2026-12-02 by asking to implement the F1 design as recomme
 | V19 | Service name lowercased, pattern `[a-z0-9][a-z0-9_-]*`. |
 | V20 | On a DB with transactional DDL (PostgreSQL), a failed migration is fully rolled back and **no** history row is written, so a restart simply retries (same as Flyway). On DBs without it (MySQL, H2), a FAILED row is written and blocks only that service until repaired. |
 
-## Open questions (Brief §8)
+## Implementation decisions made while building F1 (2026-12-06)
 
-Recorded as each one is decided.
+| ID | Decision | Reason |
+|---|---|---|
+| V21 | Flyway import matching: a Flyway row is this service's if version + script name + checksum match a local file. If **every** Flyway SQL row matches this service by version+name ("dedicated table"), everything is imported incl. baselines. In a **shared** Flyway table, only exact matches are imported; a version+name match with a different checksum **stops startup with an explanation** (never guess). Imported rows: `type=IMPORTED`, `host=(flyway)`, original time kept. | A3 without risk of claiming another service's rows. |
+| V22 | Baseline row: `type=BASELINE`, written only on a service's first run when no Flyway rows were imported. | Same semantics as Flyway's baseline. |
+| V23 | Repair is a Java API method `Schemora.repair()` (own FAILED rows removed, own checksums realigned). No CLI in R1. | Smallest useful repair; trigger for CLI decided with rollback. |
+| V24 | MySQL/MariaDB lock: `GET_LOCK` with a name derived from database + history table (MySQL lock names are server-wide). | Same no-stuck-lock property as PostgreSQL. |
+
+## Open questions (Brief §8): status
+
+| ID | Question | Answer |
+|---|---|---|
+| Q1 | What does "compatible with Flyway" mean? | Same file format and default location, Flyway-identical checksums, import of existing history, coexistence with plain-Flyway services (their changes appear in `schemora_history` only after they switch). |
+| Q2 | When/how is Flyway history imported? | Automatically on a service's first run, logged; switchable off (`flyway-import.enabled`). See V21. |
+| Q3 | Ordering within a service? | Local V-number, Flyway ordering rules. |
+| Q4 | Uniqueness within a service? | Startup check + DB unique constraint. |
+| Q5 | Spring Boot's own Flyway? | Switched off automatically with a warning; user can override with `spring.flyway.enabled=true` or `schemora.disable-spring-flyway=false`. |
+| Q6 | Locking? | One session lock per database (V6, V7, V24). |
+| Q7 | Databases first? | PostgreSQL, MySQL, MariaDB (+ H2 for tests). |
+| Q8–Q16 | Table ownership (F2) | Deferred with F2 (S3). |

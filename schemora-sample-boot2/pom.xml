@@ -20,6 +20,9 @@
         <flyway.version>8.5.13</flyway.version>
         <!-- a sample application, not a library: never deploy it -->
         <maven.deploy.skip>true</maven.deploy.skip>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <maven.source.skip>true</maven.source.skip>
+        <gpg.skip>true</gpg.skip>
     </properties>
 
     <dependencyManagement>

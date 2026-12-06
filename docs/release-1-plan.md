@@ -1,5 +1,7 @@
 # Schemora Release 1: Plan
 
+> **Status 2026-12-06:** F2 (table ownership) moved out of Release 1 (decision S3). F1, Spring Boot starters, samples and release preparation are built. Remaining: F3 rollback decision, Maven Central namespace verification and the actual publish.
+
 What we are solving, the building blocks we need, and the order we build them in.
 This is a **plan**, not the design: items marked *(decision)* are settled one by one with Tabish and recorded in [decisions.md](decisions.md).
 
@@ -80,13 +82,13 @@ Each milestone ends with something you can run and check.
 | M2 | Migration loader (C1) | Reads and orders migration files, checksums | Unit tests, no database needed: **done** |
 | M3 | History + executor on PostgreSQL (C2, C4, C9, C10) | Two services with their own `V5` in one database | Integration tests with real PostgreSQL in Docker (Testcontainers): A1, A2, A6: **done** (also A4) |
 | M4 | Locking (C3) | Many concurrent "pods" apply each migration once | Concurrency test: A5: **done** (advisory lock; killed-pod test) |
-| M5 | Flyway import (C5) | A Flyway service switches without re-running anything | Test against a real Flyway-made history: A3 |
-| M6 | Ownership registry (C6) | Claims stored; duplicate claim gives clear error | Tests: A10 |
-| M7 | SQL analysis + enforcement (C7, C8) | Cross-service change blocked / warned / allowed + recorded | Tests: A7, A8, A9 |
-| M8 | Boot 2 adapter + sample app (S1–S5) | Sample app on a real **Java 8** JDK migrates on startup | Run sample: A11 (part 1), A4 |
-| M9 | Boot 3 adapter + sample app | Sample app on Java 17/21 | Run sample: A11 (part 2) |
-| M10 | Second database (MySQL) *(decision: in or after R1?)* | Same tests pass on MySQL | Test suite on MySQL |
-| M11 | Release preparation | README, LICENSE, `<scm>`, sources/javadoc jars, signing, CI on Java 8/17/21, publish to Central | Artifacts visible on Maven Central: A12 |
+| M5 | Flyway import (C5) | A Flyway service switches without re-running anything | Test against a real Flyway-made history: A3: **done** (H2, PostgreSQL, MySQL, Boot samples) |
+| M6 | Ownership registry (C6) | Claims stored; duplicate claim gives clear error | Tests: A10: *moved out of R1 (S3)* |
+| M7 | SQL analysis + enforcement (C7, C8) | Cross-service change blocked / warned / allowed + recorded | Tests: A7, A8, A9: *moved out of R1 (S3)* |
+| M8 | Boot 2 adapter + sample app (S1–S5) | Sample app on a real **Java 8** JDK migrates on startup | Run sample: A11 (part 1), A4: **done** (tests and fat JAR on Java 8) |
+| M9 | Boot 3 adapter + sample app | Sample app on Java 17/21 | Run sample: A11 (part 2): **done** (tests and fat JAR on Java 21; Java 17 in CI) |
+| M10 | Second database (MySQL) *(decision: in or after R1?)* | Same tests pass on MySQL: **done** (MySQL 8.4, MariaDB 11.4) | Test suite on MySQL |
+| M11 | Release preparation | README, LICENSE, `<scm>`, sources/javadoc jars, signing, CI on Java 8/17/21, publish to Central | Artifacts visible on Maven Central: A12: *prepared* (README, LICENSE, POM metadata, release profile, CI); publish pending |
 
 The core (M2–M7) is built and fully tested **before** any Spring code. That keeps the engine independent of Spring and means the adapters stay thin.
 

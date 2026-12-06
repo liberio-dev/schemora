@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The build always runs on JDK 21 (modules target Java 8 or 17 via maven.compiler.release).
+      # GitHub's Ubuntu runners also have Java 8 and 17 pre-installed (JAVA_HOME_8_X64, JAVA_HOME_17_X64).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test everything (PostgreSQL, MySQL, MariaDB via Docker)
+        run: mvn -B install
+
+      - name: Prove Java 8 support (core, Boot 2 adapter, Boot 2 sample on a real Java 8 JVM)
+        run: >
+          mvn -B test
+          -pl schemora-core,schemora-spring-boot2-autoconfigure,schemora-sample-boot2
+          -Djvm=$JAVA_HOME_8_X64/bin/java
+
+      - name: Prove Java 17 support (Boot 3 adapter and sample on Java 17)
+        run: >
+          mvn -B test
+          -pl schemora-spring-boot3-autoconfigure,schemora-sample-boot3
+          -Djvm=$JAVA_HOME_17_X64/bin/java
+
+      - name: Check the release build (sources, javadoc; no signing)
+        run: mvn -B -Prelease -Dgpg.skip -DskipTests package

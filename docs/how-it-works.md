@@ -7,8 +7,10 @@ sample code, the real messages users see, and every command needed to build, tes
 > (KYC, SIP, orders, portfolio, payments, NAV) sharing one PostgreSQL database. Service and table names are
 > **illustrative**, not a real production schema.
 
-**Status:** core engine built and tested (43 tests, on Java 8 and Java 21, H2 and real PostgreSQL).
-Not built yet: Flyway import, baseline, MySQL, repair command, Spring Boot starters, F2 permissions, F3 rollback.
+**Status (2026-12-06):** Release 1 scope built: core engine, Flyway import, baseline, repair, PostgreSQL + MySQL +
+MariaDB, Spring Boot 2 and 3 starters, sample apps, release preparation. 86 tests, on Java 8 and Java 21, against
+H2, PostgreSQL 16, MySQL 8.4 and MariaDB 11.4. F2 permissions moved to a later release; F3 rollback not decided yet.
+New parts are described in [section 16](#16-added-in-step-2-flyway-import-mysql-spring-boot).
 
 ---
 
@@ -29,6 +31,7 @@ Not built yet: Flyway import, baseline, MySQL, repair command, Spring Boot start
 13. [Tests: what is proven](#13-tests-what-is-proven)
 14. [Commands: end to end](#14-commands-end-to-end)
 15. [Not built yet](#15-not-built-yet)
+16. [Added in step 2: Flyway import, MySQL, Spring Boot](#16-added-in-step-2-flyway-import-mysql-spring-boot)
 
 ---
 
@@ -139,12 +142,12 @@ flowchart BT
     app2["Your service<br/>Spring Boot 2.x, Java 8+"] --> s2
     app3["Your service<br/>Spring Boot 3.x, Java 17+"] --> s3
     style core fill:#d4edda
-    style a2 fill:#eee
-    style a3 fill:#eee
-    style s2 fill:#eee
-    style s3 fill:#eee
+    style a2 fill:#d4edda
+    style a3 fill:#d4edda
+    style s2 fill:#d4edda
+    style s3 fill:#d4edda
 ```
-Green = built. Grey = next steps.
+All built.
 
 ## 5. How a service starts: end-to-end flow
 
@@ -770,15 +773,156 @@ git push                         # → github.com/liberio-dev/schemora (private)
 
 ## 15. Not built yet
 
-| Next | What it adds | Criterion |
+| Item | Status |
+|---|---|
+| F2 permissions (table ownership) | Moved to a later release (decision S3) |
+| F3 rollback | Waiting for a decision (scope and trigger) |
+| Publishing to Maven Central | Prepared; needs the `dev.liberio` namespace verified, a GPG key and a Central token |
+| Oracle, SQL Server, Spring Boot 4, Java migrations, placeholders, callbacks | Later |
+
+## 16. Added in step 2: Flyway import, MySQL, Spring Boot
+
+### 16.1 Switching from Flyway (A3)
+
+`order-service` ran on plain Flyway for two years; its `flyway_schema_history` says V1..V40 are applied. Without
+help, Schemora would run `V1__create_mf_orders.sql` again and crash. On the service's **first** start:
+
+```mermaid
+flowchart TD
+    A[order-service starts, no rows in schemora_history] --> B{flyway_schema_history exists?}
+    B -- no --> BL{baseline version set?}
+    B -- yes --> C[Compare each Flyway row with local files:<br/>version + script name + checksum]
+    C --> D{Every Flyway SQL row<br/>matches order-service?}
+    D -- "yes: dedicated table" --> E[Import all rows,<br/>incl. Flyway baseline]
+    D -- "no: shared table" --> F{Rows matching by name<br/>but NOT by checksum?}
+    F -- yes --> X[/Stop and explain:<br/>never guess/]
+    F -- no --> G[Import exact matches only;<br/>leave other services' rows alone]
+    E --> H[(schemora_history:<br/>type IMPORTED, host '(flyway)',<br/>original timestamps)]
+    G --> H
+    BL -- yes --> I[(BASELINE row: V1..Vn<br/>treated as existing)]
+    BL -- no --> J[Run all migrations normally]
+    H --> K[Normal planning: only new files run]
+    I --> K
+```
+
+The Flyway table is only **read**, never changed. Example log:
+
+```
+Schemora: 4 row(s) of flyway_schema_history belong to other services and were left alone.
+Schemora: taking over 2 migration(s) of service 'sip-service' from Flyway table flyway_schema_history
+          (the Flyway table is not modified).
+```
+
+### 16.2 Baseline and repair
+
+```java
+// a database created by hand: tables of V1..V2 already exist
+Schemora.builder().dataSource(paymentsDb).serviceName("payment-service")
+        .baselineVersion("2").build().migrate();        // records BASELINE V2, runs only V3+
+
+// after fixing a failed MySQL migration by hand, or a harmless comment edit
+RepairResult r = schemora.repair();   // only this service's rows: removes FAILED rows, realigns checksums
+```
+
+### 16.3 MySQL and MariaDB
+
+| | PostgreSQL | MySQL / MariaDB |
 |---|---|---|
-| Flyway import (V8) | `order-service` moving from Flyway reads its rows from `flyway_schema_history`; nothing runs twice | A3 |
-| Baseline (V9) | Adopt Schemora on a DB that already has tables but no history | |
-| MySQL dialect | Lock (`GET_LOCK`), `DELIMITER` in the splitter | |
-| Repair (V14) | Clear own FAILED rows without hand-written SQL | |
-| Spring Boot starters | Add a dependency + `schemora.service-name`, done | A11 |
-| F2 permissions | `order-service` may not alter `sip_mandates` unless allowed | A7–A10 |
-| F3 rollback | to be designed | |
+| Lock | `pg_advisory_lock` | `GET_LOCK` (name includes the database, because MySQL lock names are server-wide) |
+| Failed migration | rolled back, no row | `FAILED` row, only that service blocked, then `repair()` |
+| Splitter extras | `$$` bodies, `E'..'` strings | `DELIMITER //`, backticks, `#` comments, backslash escapes |
+
+```sql
+-- nav-service: V2__add_nav_procedure.sql (MySQL)
+DELIMITER //
+CREATE PROCEDURE add_nav(IN c VARCHAR(20), IN n DECIMAL(12,4))
+BEGIN
+  INSERT INTO nav_history VALUES (c, n);
+END //
+DELIMITER ;
+```
+
+### 16.4 Spring Boot starters
+
+```mermaid
+sequenceDiagram
+    participant Boot as Spring Boot startup
+    participant EPP as SchemoraFlywayEnvironmentPostProcessor
+    participant AC as SchemoraAutoConfiguration
+    participant INIT as SchemoraMigrationInitializer
+    participant JPA as Hibernate / JdbcTemplate
+    Boot->>EPP: read environment
+    EPP-->>Boot: spring.flyway.enabled=false (lowest priority)
+    Boot->>AC: DataSource ready
+    AC->>INIT: create Schemora from schemora.* properties
+    INIT->>INIT: migrate() (lock, import, apply)
+    Note over JPA: waits: DatabaseInitializerDetector<br/>makes it depend on INIT
+    INIT-->>JPA: done
+    JPA->>JPA: ddl-auto=validate finds the tables
+```
+
+| Class (boot2 / boot3 package) | Job |
+|---|---|
+| `SchemoraProperties` | `schemora.*` settings (IDE auto-completion included) |
+| `SchemoraAutoConfiguration` | Builds `Schemora` beans from the app's DataSource (+ `schemora.targets`) |
+| `SchemoraMigrationInitializer` | Runs `migrate()` during startup |
+| `SchemoraDatabaseInitializerDetector` | Makes JPA, JdbcTemplate, ... wait for migrations (Boot's official hook) |
+| `SchemoraFlywayEnvironmentPostProcessor` | Switches Spring Boot's own Flyway off (Q5) |
+
+Registration: Boot 3 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`,
+Boot 2 `META-INF/spring.factories`.
+
+`application.yml` of a SIP service with an extra reporting database:
+
+```yaml
+spring:
+  application:
+    name: sip-service
+  datasource:
+    url: jdbc:postgresql://shared-db:5432/investments
+
+schemora:
+  service-name: sip-service
+  targets:
+    reporting:
+      data-source: reportingDataSource      # bean name
+      locations: classpath:db/reporting
+```
+
+### 16.5 Sample apps (`schemora-sample-boot2`, `schemora-sample-boot3`)
+
+A minimal SIP service: JPA entity `SipMandate`, migrations `V1__create_sip_mandates.sql` and `V5__add_step_up.sql`,
+Hibernate `ddl-auto: validate` (it would crash if Schemora had not created the tables first). Tests prove a fresh
+database and the switch from Flyway. Run them as real apps:
+
+```bash
+docker run -d --name schemora-demo-db -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=investments \
+  -p 55432:5432 postgres:16-alpine
+mvn install -DskipTests
+# Boot 2 on Java 8
+$HOME/Library/Java/JavaVirtualMachines/corretto-1.8.0_462/Contents/Home/bin/java \
+  -jar schemora-sample-boot2/target/schemora-sample-boot2-0.1.0-SNAPSHOT.jar
+# Boot 3 on Java 21 (same service, "upgraded": reports up to date)
+$(/usr/libexec/java_home -v 21)/bin/java -jar schemora-sample-boot3/target/schemora-sample-boot3-0.1.0-SNAPSHOT.jar
+docker rm -f schemora-demo-db
+```
+
+### 16.6 More commands
+
+```bash
+mvn -pl schemora-core test -Dtest=SchemoraMySqlTest          # MySQL 8.4 + MariaDB 11.4 in Docker
+mvn -pl schemora-core test -Dtest=FlywayImportBaselineRepairTest
+mvn -pl schemora-spring-boot3-autoconfigure test               # Spring wiring
+mvn -Prelease -Dgpg.skip -DskipTests package                   # dry run of the Central release build
+```
+
+### 16.7 Tests now
+
+| Module | Tests | Against |
+|---|---|---|
+| schemora-core | 68 | H2, PostgreSQL 16, MySQL 8.4, MariaDB 11.4, real Flyway 9 |
+| boot2 / boot3 autoconfigure | 6 + 6 | H2, Spring context |
+| sample boot2 / boot3 | 3 + 3 | PostgreSQL 16, full Spring Boot app with JPA |
 
 Related documents: [release-1-plan.md](release-1-plan.md) · [design-f1-versioning.md](design-f1-versioning.md) ·
 [decisions.md](decisions.md)
