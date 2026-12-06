@@ -21,8 +21,15 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Build and test everything (PostgreSQL, MySQL, MariaDB via Docker)
+      - name: Build and test everything (PostgreSQL, SQL Server, MySQL, MariaDB via Docker)
         run: mvn -B install
+
+      # Testcontainers silently skips database tests when Docker is unusable; in CI that must be a failure.
+      - name: Fail if any test was skipped
+        run: |
+          if grep -l 'skipped="[1-9]' */target/surefire-reports/TEST-*.xml; then
+            echo "::error::Tests were skipped (is Docker usable?)"; exit 1
+          fi
 
       - name: Prove Java 8 support (core, Boot 2 adapter, Boot 2 sample on a real Java 8 JVM)
         run: >

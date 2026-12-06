@@ -74,7 +74,7 @@
         <assertj.version>3.27.3</assertj.version>
         <h2.version>2.2.224</h2.version>
         <postgresql.version>42.7.5</postgresql.version>
-        <testcontainers.version>1.21.3</testcontainers.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
         <flyway9.version>9.22.3</flyway9.version>
         <mysql.version>8.4.0</mysql.version>
         <mariadb.version>3.5.3</mariadb.version>
