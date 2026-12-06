@@ -74,6 +74,21 @@
             <artifactId>flyway-mysql</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>com.microsoft.sqlserver</groupId>
+            <artifactId>mssql-jdbc</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>mssqlserver</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-sqlserver</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- real Flyway: proves checksum compatibility and the Flyway history import -->
         <dependency>
             <groupId>org.flywaydb</groupId>

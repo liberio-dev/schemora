@@ -88,6 +88,7 @@ Each milestone ends with something you can run and check.
 | M8 | Boot 2 adapter + sample app (S1–S5) | Sample app on a real **Java 8** JDK migrates on startup | Run sample: A11 (part 1), A4: **done** (tests and fat JAR on Java 8) |
 | M9 | Boot 3 adapter + sample app | Sample app on Java 17/21 | Run sample: A11 (part 2): **done** (tests and fat JAR on Java 21; Java 17 in CI) |
 | M10 | Second database (MySQL) *(decision: in or after R1?)* | Same tests pass on MySQL: **done** (MySQL 8.4, MariaDB 11.4) | Test suite on MySQL |
+| M10b | SQL Server (V25–V27) | Same tests pass on SQL Server: **done** (SQL Server 2022, Java 8 and 21) | `SchemoraSqlServerTest` |
 | M11 | Release preparation | README, LICENSE, `<scm>`, sources/javadoc jars, signing, CI on Java 8/17/21, publish to Central | Artifacts visible on Maven Central: A12: *prepared* (README, LICENSE, POM metadata, release profile, CI); publish pending |
 
 The core (M2–M7) is built and fully tested **before** any Spring code. That keeps the engine independent of Spring and means the adapters stay thin.

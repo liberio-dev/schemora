@@ -26,8 +26,12 @@ public final class Dialects {
             if (product.equals("MariaDB")) {
                 return new MySqlDialect("MariaDB");
             }
+            if (product.equals("Microsoft SQL Server")) {
+                return new SqlServerDialect();
+            }
         }
         throw new SchemoraException("Database '" + product + "' is not supported yet. "
-                + "Supported in this version: PostgreSQL 10+, MySQL 8+, MariaDB 10.5+, and H2 for tests.");
+                + "Supported in this version: PostgreSQL 10+, MySQL 8+, MariaDB 10.5+, SQL Server 2016+ "
+                + "(and Azure SQL), and H2 for tests.");
     }
 }

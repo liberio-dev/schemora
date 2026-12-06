@@ -78,6 +78,7 @@
         <flyway9.version>9.22.3</flyway9.version>
         <mysql.version>8.4.0</mysql.version>
         <mariadb.version>3.5.3</mariadb.version>
+        <mssql.version>12.8.1.jre8</mssql.version>
     </properties>
 
     <dependencyManagement>
@@ -147,6 +148,16 @@
                 <groupId>org.mariadb.jdbc</groupId>
                 <artifactId>mariadb-java-client</artifactId>
                 <version>${mariadb.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.microsoft.sqlserver</groupId>
+                <artifactId>mssql-jdbc</artifactId>
+                <version>${mssql.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-sqlserver</artifactId>
+                <version>${flyway9.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

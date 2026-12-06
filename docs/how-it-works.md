@@ -7,9 +7,9 @@ sample code, the real messages users see, and every command needed to build, tes
 > (KYC, SIP, orders, portfolio, payments, NAV) sharing one PostgreSQL database. Service and table names are
 > **illustrative**, not a real production schema.
 
-**Status (2026-12-06):** Release 1 scope built: core engine, Flyway import, baseline, repair, PostgreSQL + MySQL +
-MariaDB, Spring Boot 2 and 3 starters, sample apps, release preparation. 86 tests, on Java 8 and Java 21, against
-H2, PostgreSQL 16, MySQL 8.4 and MariaDB 11.4. F2 permissions moved to a later release; F3 rollback not decided yet.
+**Status (2026-12-06):** Release 1 scope built: core engine, Flyway import, baseline, repair, PostgreSQL + SQL Server +
+MySQL + MariaDB, Spring Boot 2 and 3 starters, sample apps, release preparation. 100 tests, on Java 8 and Java 21,
+against H2, PostgreSQL 16, SQL Server 2022, MySQL 8.4 and MariaDB 11.4. F2 permissions moved to a later release; F3 rollback not decided yet.
 New parts are described in [section 16](#16-added-in-step-2-flyway-import-mysql-spring-boot).
 
 ---
@@ -281,7 +281,7 @@ Known limit: PgBouncer in *transaction* pooling mode breaks session locks. Point
 ```mermaid
 flowchart TD
     A[Run migration] --> B{Database can roll back<br/>schema changes?}
-    B -- "PostgreSQL: yes" --> C[All statements + history row<br/>in ONE transaction]
+    B -- "PostgreSQL / SQL Server: yes" --> C[All statements + history row<br/>in ONE transaction]
     C --> D{Error?}
     D -- no --> E[COMMIT: changes + SUCCESS row together]
     D -- yes --> F[ROLLBACK: nothing changed,<br/>NO history row]
@@ -842,6 +842,31 @@ END //
 DELIMITER ;
 ```
 
+### 16.3a Microsoft SQL Server (2016+, Azure SQL)
+
+| | SQL Server |
+|---|---|
+| Lock | `sp_getapplock` with `@LockOwner = 'Session'`: freed by SQL Server when the pod's connection dies |
+| Failed migration | rolled back, no row (SQL Server can roll back DDL, same as PostgreSQL) |
+| Splitter extras | `GO` lines end a batch (as in SSMS), `[bracket]` names, `N'..'` strings, nested comments. A `CREATE [OR ALTER] PROCEDURE / FUNCTION / TRIGGER / VIEW` runs to the next `GO` (or end of file), so the `;` inside its body never splits it |
+| Not in a transaction | `CREATE/ALTER/DROP DATABASE`, `BACKUP`, `RESTORE`, `RECONFIGURE`, full-text catalog/index statements |
+| History table | `NVARCHAR` columns, `DATETIMEOFFSET(3)`, and a *filtered* unique index `(service_name, version) WHERE version IS NOT NULL`, because SQL Server would otherwise treat all `NULL` versions (repeatable migrations) as duplicates |
+
+```sql
+-- nav-service: V2__add_nav_procedure.sql (SQL Server), written exactly as in SSMS
+CREATE OR ALTER PROCEDURE dbo.add_nav @c NVARCHAR(20), @n DECIMAL(12,4)
+AS
+BEGIN
+  SET NOCOUNT ON;
+  INSERT INTO nav_history (code, nav) VALUES (@c, @n);
+END;
+GO
+EXEC dbo.add_nav N'INF209K01VN2', 52.1834;
+```
+
+`GO 5` (repeat a batch) is rejected with a clear message. JDBC URL example:
+`jdbc:sqlserver://shared-db:1433;databaseName=investments;encrypt=true`.
+
 ### 16.4 Spring Boot starters
 
 ```mermaid
@@ -911,6 +936,7 @@ docker rm -f schemora-demo-db
 
 ```bash
 mvn -pl schemora-core test -Dtest=SchemoraMySqlTest          # MySQL 8.4 + MariaDB 11.4 in Docker
+mvn -pl schemora-core test -Dtest=SchemoraSqlServerTest      # SQL Server 2022 in Docker (~3 min on Apple silicon)
 mvn -pl schemora-core test -Dtest=FlywayImportBaselineRepairTest
 mvn -pl schemora-spring-boot3-autoconfigure test               # Spring wiring
 mvn -Prelease -Dgpg.skip -DskipTests package                   # dry run of the Central release build
@@ -920,7 +946,7 @@ mvn -Prelease -Dgpg.skip -DskipTests package                   # dry run of the 
 
 | Module | Tests | Against |
 |---|---|---|
-| schemora-core | 68 | H2, PostgreSQL 16, MySQL 8.4, MariaDB 11.4, real Flyway 9 |
+| schemora-core | 82 | H2, PostgreSQL 16, SQL Server 2022, MySQL 8.4, MariaDB 11.4, real Flyway 9 |
 | boot2 / boot3 autoconfigure | 6 + 6 | H2, Spring context |
 | sample boot2 / boot3 | 3 + 3 | PostgreSQL 16, full Spring Boot app with JPA |
 

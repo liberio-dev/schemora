@@ -98,4 +98,56 @@ class SqlStatementSplitterTest {
     void dollarSignsAreOrdinaryInMysql() {
         assertThat(SqlStatementSplitter.split("SELECT '$$'; SELECT 2", SqlSyntax.MYSQL)).hasSize(2);
     }
+
+    // ---- SQL Server -----------------------------------------------------------------------------------------
+
+    @Test
+    void sqlServerGoSeparatesBatchesAndSemicolonsStillSplit() {
+        String sql = "CREATE TABLE a (id INT);\nCREATE TABLE b (id INT)\ngo\n  GO  \nINSERT INTO a VALUES (1)\nGO\n";
+        assertThat(SqlStatementSplitter.split(sql, SqlSyntax.SQLSERVER))
+                .containsExactly("CREATE TABLE a (id INT)", "CREATE TABLE b (id INT)", "INSERT INTO a VALUES (1)");
+    }
+
+    @Test
+    void sqlServerGoOnlyCountsAsAWholeLine() {
+        assertThat(SqlStatementSplitter.split("SELECT 1 AS go\nGOTO_label:\nSELECT 'x\nGO\n'", SqlSyntax.SQLSERVER))
+                .containsExactly("SELECT 1 AS go\nGOTO_label:\nSELECT 'x\nGO\n'");
+    }
+
+    @Test
+    void sqlServerRoutineBodyRunsToGo() {
+        String sql = "CREATE TABLE nav (code NVARCHAR(20));\n"
+                + "GO\n"
+                + "-- keeps NAVs\n"
+                + "CREATE OR ALTER PROCEDURE dbo.add_nav @c NVARCHAR(20) AS\nBEGIN\n  SET NOCOUNT ON;\n"
+                + "  INSERT INTO nav VALUES (@c);\nEND;\n"
+                + "GO\n"
+                + "EXEC dbo.add_nav N'INF209K01VN2';";
+        List<String> s = SqlStatementSplitter.split(sql, SqlSyntax.SQLSERVER);
+        assertThat(s).hasSize(3);
+        assertThat(s.get(0)).isEqualTo("CREATE TABLE nav (code NVARCHAR(20))");
+        assertThat(s.get(1)).startsWith("-- keeps NAVs\nCREATE OR ALTER PROCEDURE")
+                .contains("SET NOCOUNT ON;").endsWith("END;");
+        assertThat(s.get(2)).isEqualTo("EXEC dbo.add_nav N'INF209K01VN2'");
+    }
+
+    @Test
+    void sqlServerRoutineWithoutGoRunsToEndOfFile() {
+        assertThat(SqlStatementSplitter.split("CREATE VIEW v AS SELECT 1 AS a; ", SqlSyntax.SQLSERVER))
+                .containsExactly("CREATE VIEW v AS SELECT 1 AS a;");
+    }
+
+    @Test
+    void sqlServerBracketIdentifiersAndNestedComments() {
+        assertThat(SqlStatementSplitter.split(
+                "/* a; /* b; */ c; */ CREATE TABLE [we;ird]]x] ([GO] INT); SELECT N'it''s; ok'", SqlSyntax.SQLSERVER))
+                .hasSize(2).last().isEqualTo("SELECT N'it''s; ok'");
+    }
+
+    @Test
+    void sqlServerGoWithRepeatCountIsRejected() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> SqlStatementSplitter.split("INSERT INTO t VALUES (1)\nGO 5\n", SqlSyntax.SQLSERVER))
+                .hasMessageContaining("GO 5");
+    }
 }

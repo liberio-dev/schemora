@@ -74,6 +74,9 @@ Approved by Tabish on 2026-12-02 by asking to implement the F1 design as recomme
 | V22 | Baseline row: `type=BASELINE`, written only on a service's first run when no Flyway rows were imported. | Same semantics as Flyway's baseline. |
 | V23 | Repair is a Java API method `Schemora.repair()` (own FAILED rows removed, own checksums realigned). No CLI in R1. | Smallest useful repair; trigger for CLI decided with rollback. |
 | V24 | MySQL/MariaDB lock: `GET_LOCK` with a name derived from database + history table (MySQL lock names are server-wide). | Same no-stuck-lock property as PostgreSQL. |
+| V25 | **Microsoft SQL Server 2016+ / Azure SQL supported** (requested by Tabish, 2026-12-06: FundsIndia runs PostgreSQL and SQL Server). Lock: `sp_getapplock` with `@LockOwner='Session'` (freed when the connection dies). Transactional DDL like PostgreSQL (V20: no row on failure). | Same guarantees as the PostgreSQL path. |
+| V26 | SQL Server scripts are split like SSMS does: a `GO` line ends a batch; `;` still splits normal statements; `CREATE [OR ALTER] PROCEDURE/FUNCTION/TRIGGER/VIEW` extends to the next `GO` (SQL Server requires these to be alone in their batch anyway). `GO n` is rejected. | Teams can paste scripts that already work in SSMS. |
+| V27 | SQL Server history table: `NVARCHAR`, `DATETIMEOFFSET(3)`, uniqueness via a **filtered** unique index `WHERE version IS NOT NULL`. Same column names as on other databases. | SQL Server's UNIQUE treats NULLs as equal and would allow only one repeatable migration per service. |
 
 ## Open questions (Brief §8): status
 
@@ -85,5 +88,5 @@ Approved by Tabish on 2026-12-02 by asking to implement the F1 design as recomme
 | Q4 | Uniqueness within a service? | Startup check + DB unique constraint. |
 | Q5 | Spring Boot's own Flyway? | Switched off automatically with a warning; user can override with `spring.flyway.enabled=true` or `schemora.disable-spring-flyway=false`. |
 | Q6 | Locking? | One session lock per database (V6, V7, V24). |
-| Q7 | Databases first? | PostgreSQL, MySQL, MariaDB (+ H2 for tests). |
+| Q7 | Databases first? | PostgreSQL, SQL Server, MySQL, MariaDB (+ H2 for tests). |
 | Q8–Q16 | Table ownership (F2) | Deferred with F2 (S3). |

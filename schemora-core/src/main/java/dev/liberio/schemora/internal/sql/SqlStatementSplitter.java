@@ -1,7 +1,11 @@
 package dev.liberio.schemora.internal.sql;
 
+import dev.liberio.schemora.SchemoraException;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Splits a migration file into individual SQL statements at the delimiter ({@code ;} by default), without being
@@ -14,12 +18,18 @@ import java.util.List;
  *   <li>PostgreSQL dollar-quoted bodies {@code $$ ... $$} and {@code $tag$ ... $tag$}, used by functions</li>
  * </ul>
  * In MySQL syntax, a line {@code DELIMITER //} changes the delimiter (as in the mysql client), so stored
- * procedures with semicolons in their body can be written the usual way. Chunks that contain only whitespace and
- * comments are dropped.
+ * procedures with semicolons in their body can be written the usual way. In SQL Server syntax, a line {@code GO}
+ * ends a batch (as in SSMS), {@code [..]} quotes identifiers, and a {@code CREATE PROCEDURE/FUNCTION/TRIGGER/VIEW}
+ * runs to the end of its batch. Chunks that contain only whitespace and comments are dropped.
  */
 public final class SqlStatementSplitter {
 
     private static final String DELIMITER_KEYWORD = "DELIMITER";
+    /** A T-SQL batch separator line: {@code GO}, optionally with a repeat count. */
+    private static final Pattern GO_LINE = Pattern.compile("(?i)GO(?:[ \\t]+(\\d+))?[ \\t]*\\r?(?:\\n|$)");
+    /** T-SQL statements whose body extends to the end of the batch. */
+    private static final Pattern ROUTINE = Pattern.compile(
+            "(?i)(?:CREATE\\s+(?:OR\\s+ALTER\\s+)?|ALTER\\s+)(?:PROC|PROCEDURE|FUNCTION|TRIGGER|VIEW)\\b");
 
     private SqlStatementSplitter() {
     }
@@ -33,6 +43,7 @@ public final class SqlStatementSplitter {
         List<String> statements = new ArrayList<String>();
         StringBuilder current = new StringBuilder();
         boolean hasCode = false;
+        boolean inRoutine = false;
         String delimiter = ";";
         int n = sql.length();
         int i = 0;
@@ -41,7 +52,21 @@ public final class SqlStatementSplitter {
             char c = sql.charAt(i);
             char next = i + 1 < n ? sql.charAt(i + 1) : '\0';
 
-            if (syntax.delimiterDirective && !hasCode && atLineStart(sql, i)
+            Matcher go = syntax.goBatchSeparator && (c == 'G' || c == 'g') && atLineStart(sql, i)
+                    ? GO_LINE.matcher(sql).region(i, n) : null;
+            if (go != null && go.lookingAt()) {
+                if (go.group(1) != null && !"1".equals(go.group(1))) {
+                    throw new SchemoraException("'GO " + go.group(1) + "' (repeat a batch) is not supported in "
+                            + "migrations; write the statements out instead.");
+                }
+                if (hasCode) {
+                    statements.add(current.toString().trim());
+                }
+                current.setLength(0);
+                hasCode = false;
+                inRoutine = false;
+                i = go.end();
+            } else if (syntax.delimiterDirective && !hasCode && atLineStart(sql, i)
                     && sql.regionMatches(true, i, DELIMITER_KEYWORD, 0, DELIMITER_KEYWORD.length())
                     && i + DELIMITER_KEYWORD.length() < n
                     && Character.isWhitespace(sql.charAt(i + DELIMITER_KEYWORD.length()))) {
@@ -74,6 +99,11 @@ public final class SqlStatementSplitter {
                 current.append(sql, i, end);
                 i = end;
                 hasCode = true;
+            } else if (c == '[' && syntax.bracketIdentifiers) {
+                int end = quotedEnd(sql, i, ']', false);
+                current.append(sql, i, end);
+                i = end;
+                hasCode = true;
             } else if (c == '`' && syntax.backtickIdentifiers) {
                 int end = quotedEnd(sql, i, '`', false);
                 current.append(sql, i, end);
@@ -87,7 +117,7 @@ public final class SqlStatementSplitter {
                 current.append(sql, i, end);
                 i = end;
                 hasCode = true;
-            } else if (sql.startsWith(delimiter, i)) {
+            } else if (!inRoutine && sql.startsWith(delimiter, i)) {
                 if (hasCode) {
                     statements.add(current.toString().trim());
                 }
@@ -95,6 +125,10 @@ public final class SqlStatementSplitter {
                 hasCode = false;
                 i += delimiter.length();
             } else {
+                if (!hasCode && !Character.isWhitespace(c) && syntax.routineTakesWholeBatch
+                        && ROUTINE.matcher(sql).region(i, n).lookingAt()) {
+                    inRoutine = true;
+                }
                 current.append(c);
                 if (!Character.isWhitespace(c)) {
                     hasCode = true;

@@ -26,10 +26,10 @@ blocks another. The same library and configuration also work for a service that 
   no file changes.
 - **Takes over Flyway history.** On a service's first run, its rows are imported from `flyway_schema_history`
   (even a table shared by several services), so nothing runs twice.
-- **No stuck locks.** Uses the database's own session lock (PostgreSQL advisory lock, MySQL `GET_LOCK`), which the
-  database releases automatically if a pod dies.
-- **Safe failures.** On PostgreSQL a failed migration is rolled back completely. On MySQL/MariaDB a failure blocks
-  only the service concerned.
+- **No stuck locks.** Uses the database's own session lock (PostgreSQL advisory lock, SQL Server
+  `sp_getapplock`, MySQL `GET_LOCK`), which the database releases automatically if a pod dies.
+- **Safe failures.** On PostgreSQL and SQL Server a failed migration is rolled back completely. On MySQL/MariaDB a
+  failure blocks only the service concerned.
 - **Rolling deployments.** An older pod accepts migrations that a newer pod of the same service already applied.
 - **One view.** `SELECT * FROM schemora_history` shows every service's changes, with time, pod and outcome.
 - **Spring Boot starters** for Boot 2 (Java 8+) and Boot 3 (Java 17+). The core is plain Java 8 + JDBC with
@@ -116,8 +116,9 @@ coordinate version numbers.
 Versions only need to be unique **within one service**. Editing a file that was already applied stops that service
 (only that one) at startup; put changes in a new migration instead.
 
-PostgreSQL function bodies (`$$ ... $$`) and MySQL `DELIMITER //` blocks are supported. PostgreSQL statements that
-cannot run in a transaction (`CREATE INDEX CONCURRENTLY`, ...) are detected and run without one.
+PostgreSQL function bodies (`$$ ... $$`), SQL Server `GO` batches (procedures, triggers and views written as in
+SSMS) and MySQL `DELIMITER //` blocks are supported. Statements that cannot run in a transaction (PostgreSQL
+`CREATE INDEX CONCURRENTLY`, SQL Server `ALTER DATABASE`, ...) are detected and run without one.
 
 ## The history table
 
@@ -167,7 +168,7 @@ existing databases: on an empty one it would skip creating tables.
 
 | Database | What happens | What to do |
 |---|---|---|
-| PostgreSQL | The migration and its history row are one transaction: everything is rolled back and nothing is recorded. | Fix the file and restart. |
+| PostgreSQL, SQL Server | The migration and its history row are one transaction: everything is rolled back and nothing is recorded. | Fix the file and restart. |
 | MySQL / MariaDB | DDL commits immediately, so earlier statements stay applied. A `FAILED` row is recorded and **only this service** is blocked. | Fix the database by hand, then call `repair()` (it removes this service's `FAILED` rows) and restart. |
 
 `repair()` also updates stored checksums after a deliberate, harmless edit of an applied file (a comment, say). It
@@ -202,7 +203,7 @@ The builder offers the same options as the properties above. A service with seve
 |---|---|
 | Java | 8+ (core and Boot 2 starter), 17+ (Boot 3 starter) |
 | Spring Boot | 2.5 – 2.7 (tested on 2.7), 3.x (tested on 3.5) |
-| Databases | PostgreSQL 10+, MySQL 8+, MariaDB 10.5+, H2 (for tests) |
+| Databases | PostgreSQL 10+, SQL Server 2016+ / Azure SQL Database, MySQL 8+, MariaDB 10.5+, H2 (for tests) |
 
 Each combination is tested against real databases (Testcontainers) on a real Java 8 and Java 17/21 JVM.
 
@@ -214,8 +215,8 @@ Each combination is tested against real databases (Testcontainers) on a real Jav
 - **MySQL / MariaDB cannot roll back DDL**, so a failed migration may be half-applied (see above). History
   timestamps on MySQL use `TIMESTAMP`, valid until 2038.
 - **H2** locking only works within one JVM. Use H2 for tests only.
-- **Not supported yet:** Java-based migrations, placeholders, callbacks, undo migrations, Spring Boot 4, Oracle,
-  SQL Server.
+- **Not supported yet:** Java-based migrations, placeholders, callbacks, undo migrations, Spring Boot 4, Oracle.
+- **SQL Server:** `GO n` (repeat a batch) and `sqlcmd` variables (`$(name)`) are not supported.
 - **Several `DataSource` beans:** the main one must be the only one or `@Primary`. Others are added with
   `schemora.targets`.
 - **Renaming a service** makes it a new service. Keep `service-name` stable.
