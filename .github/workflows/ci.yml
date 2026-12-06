@@ -1,8 +1,10 @@
 name: CI
 
+# Branch flow: feature/* --PR--> staging (test the JARs in a real project) --> prod / main.
+# Publishing to Maven Central is ON HOLD until the Central namespace is set up; nothing here deploys anywhere.
 on:
   push:
-    branches: [main]
+    branches: [main, staging, prod]
   pull_request:
 
 jobs:
@@ -36,3 +38,17 @@ jobs:
 
       - name: Check the release build (sources, javadoc; no signing)
         run: mvn -B -Prelease -Dgpg.skip -DskipTests package
+
+      # A ready-to-use Maven repository folder (POMs + JARs, samples excluded) for testing in another project.
+      # Download it from the run's "Artifacts" section, unzip, and point your project at it (see README).
+      - name: Bundle JARs as a Maven repository (staging / prod pushes only)
+        if: github.event_name == 'push' && (github.ref_name == 'staging' || github.ref_name == 'prod')
+        run: mvn -B deploy -DskipTests -DaltDeploymentRepository=bundle::file://${{ github.workspace }}/schemora-repo
+
+      - name: Upload the bundle
+        if: github.event_name == 'push' && (github.ref_name == 'staging' || github.ref_name == 'prod')
+        uses: actions/upload-artifact@v4
+        with:
+          name: schemora-maven-repo-${{ github.ref_name }}-${{ github.sha }}
+          path: schemora-repo
+          retention-days: 30

@@ -29,6 +29,7 @@ Status: **Decided**, **Proposed** (awaiting Tabish), **Open**.
 | B8 | Sample apps `schemora-sample-boot2/3` are reactor modules but never deployed (`maven.deploy.skip`, excluded from Central publishing). | Decided (2026-12-06) | They prove A11 on real JVMs and fat JARs. |
 | B9 | `release` profile adds sources/javadoc/GPG and the Central Publisher Portal plugin with `autoPublish=false`. Empty starters get placeholder sources/javadoc JARs. | Decided (2026-12-06) | Central requires them; manual "Publish" click keeps the first release deliberate. |
 | B10 | GitHub Actions CI: full build on JDK 21, plus tests re-run on real Java 8 and Java 17 JVMs. | Decided (2026-12-06) | Continuous proof of A11. |
+| B11 | Branches: `feature/*` → PR → `staging` (CI uploads a Maven-repository bundle to test in real projects) → `prod` / `main`. Publishing to Maven Central is **on hold** until the Central namespace exists. | Decided (2026-12-06) | Test the real JARs in FundsIndia projects before anything is published. |
 | B6 | Plugin versions pinned in parent `pluginManagement`. | Decided | Reproducible builds; Central publishing later needs predictable plugin behaviour. |
 
 ## Release 1 scope

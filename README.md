@@ -230,6 +230,24 @@ mvn install                                   # build and run all tests
 mvn -pl schemora-core test -Dtest=SchemoraH2Test   # fast tests, no Docker
 ```
 
+## Testing a staging build in your project
+
+Every push to the `staging` (or `prod`) branch builds a Maven repository bundle. Download it from the GitHub Actions
+run (**Artifacts** section, or `gh run download <run-id>`), unzip it to e.g. `~/schemora-repo`, and add to your
+project's `pom.xml`:
+
+```xml
+<repositories>
+    <repository>
+        <id>schemora-staging</id>
+        <url>file://${user.home}/schemora-repo</url>
+        <snapshots><enabled>true</enabled></snapshots>
+    </repository>
+</repositories>
+```
+
+Then use the starter with version `0.1.0-SNAPSHOT`.
+
 ## License
 
 [Apache License 2.0](LICENSE)
