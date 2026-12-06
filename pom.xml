@@ -44,6 +44,14 @@
 
         <spring-boot2.version>2.7.18</spring-boot2.version>
         <spring-boot3.version>3.5.15</spring-boot3.version>
+
+        <!-- Test-only libraries. All chosen to still support Java 8 class files. -->
+        <junit.version>5.11.4</junit.version>
+        <assertj.version>3.27.3</assertj.version>
+        <h2.version>2.2.224</h2.version>
+        <postgresql.version>42.7.5</postgresql.version>
+        <testcontainers.version>1.21.3</testcontainers.version>
+        <flyway9.version>9.22.3</flyway9.version>
     </properties>
 
     <dependencyManagement>
@@ -62,6 +70,42 @@
                 <groupId>dev.liberio</groupId>
                 <artifactId>schemora-spring-boot3-autoconfigure</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+
+            <!-- test libraries -->
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.assertj</groupId>
+                <artifactId>assertj-core</artifactId>
+                <version>${assertj.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.h2database</groupId>
+                <artifactId>h2</artifactId>
+                <version>${h2.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${postgresql.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-core</artifactId>
+                <version>${flyway9.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
