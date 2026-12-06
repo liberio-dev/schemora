@@ -1,6 +1,7 @@
 package dev.liberio.schemora.internal.db;
 
 import dev.liberio.schemora.SchemoraException;
+import dev.liberio.schemora.internal.sql.SqlSyntax;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -42,6 +43,21 @@ public final class PostgresDialect implements Dialect {
     @Override
     public String name() {
         return "PostgreSQL";
+    }
+
+    @Override
+    public SqlSyntax syntax() {
+        return SqlSyntax.POSTGRES;
+    }
+
+    @Override
+    public String quote(String identifier) {
+        return "\"" + identifier.replace("\"", "\"\"") + "\"";
+    }
+
+    @Override
+    public boolean schemaIsCatalog() {
+        return false;
     }
 
     @Override

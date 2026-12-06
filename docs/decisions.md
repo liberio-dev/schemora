@@ -32,6 +32,7 @@ Status: **Decided**, **Proposed** (awaiting Tabish), **Open**.
 | ID | Decision | Status | Reason |
 |---|---|---|---|
 | S1 | Release 1 features: **F1** DB versioning (shared DB *and* DB-per-service), **F2** permissions (table ownership), **F3** rollback. | Decided (2026-12-02) | Tabish's focus for the first release. |
+| S3 | **F2 Permissions is out of the initial release** (moved to a later release). Release 1 = F1 versioning + Spring Boot starters + release prep. | Decided (2026-12-06) | Tabish: ship versioning first. |
 | S2 | F3 rollback: scope and trigger to be decided later. Recommended: auto-undo on failure + own-service undo scripts in R1, cross-service rollback in R2. | Open | Deferred by Tabish; F1 first. |
 
 ## F1: DB versioning (design: [design-f1-versioning.md](design-f1-versioning.md))

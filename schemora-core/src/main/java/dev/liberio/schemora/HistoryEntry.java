@@ -10,8 +10,12 @@ import java.time.Instant;
  */
 public final class HistoryEntry {
 
-    /** Values of {@link #getType()} written by this version. */
+    /** Values of {@link #getType()} written by this version: a SQL migration run by Schemora. */
     public static final String TYPE_SQL = "SQL";
+    /** A SQL migration originally applied by Flyway and taken over from {@code flyway_schema_history}. */
+    public static final String TYPE_IMPORTED = "IMPORTED";
+    /** "Everything up to this version already exists" (configured baseline or imported Flyway baseline). */
+    public static final String TYPE_BASELINE = "BASELINE";
     /** Values of {@link #getStatus()} written by this version. */
     public static final String STATUS_SUCCESS = "SUCCESS";
     public static final String STATUS_FAILED = "FAILED";
@@ -92,6 +96,10 @@ public final class HistoryEntry {
 
     public boolean isRepeatable() {
         return version == null;
+    }
+
+    public boolean isBaseline() {
+        return TYPE_BASELINE.equals(type);
     }
 
     public String getInstalledBy() {

@@ -4,25 +4,36 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Splits a migration file into individual SQL statements at {@code ;}, without being fooled by semicolons inside:
+ * Splits a migration file into individual SQL statements at the delimiter ({@code ;} by default), without being
+ * fooled by delimiters inside:
  * <ul>
- *   <li>string literals {@code 'a;b'} (with {@code ''} escapes, and PostgreSQL {@code E'..\'..'} escapes)</li>
- *   <li>quoted identifiers {@code "a;b"}</li>
- *   <li>line comments {@code -- ;} and block comments {@code /* ; *}{@code /} (nested, as in PostgreSQL)</li>
+ *   <li>string literals {@code 'a;b'} (with {@code ''} escapes; backslash escapes in PostgreSQL {@code E'..'}
+ *       strings and in every MySQL string)</li>
+ *   <li>quoted identifiers {@code "a;b"} and, in MySQL, {@code `a;b`}</li>
+ *   <li>line comments {@code --} (and MySQL {@code #}) and block comments (nested in PostgreSQL)</li>
  *   <li>PostgreSQL dollar-quoted bodies {@code $$ ... $$} and {@code $tag$ ... $tag$}, used by functions</li>
  * </ul>
- * Chunks that contain only whitespace and comments are dropped. This covers PostgreSQL and H2; MySQL's
- * {@code DELIMITER} support is added with the MySQL dialect.
+ * In MySQL syntax, a line {@code DELIMITER //} changes the delimiter (as in the mysql client), so stored
+ * procedures with semicolons in their body can be written the usual way. Chunks that contain only whitespace and
+ * comments are dropped.
  */
 public final class SqlStatementSplitter {
+
+    private static final String DELIMITER_KEYWORD = "DELIMITER";
 
     private SqlStatementSplitter() {
     }
 
+    /** Splits with PostgreSQL rules. */
     public static List<String> split(String sql) {
+        return split(sql, SqlSyntax.POSTGRES);
+    }
+
+    public static List<String> split(String sql, SqlSyntax syntax) {
         List<String> statements = new ArrayList<String>();
         StringBuilder current = new StringBuilder();
         boolean hasCode = false;
+        String delimiter = ";";
         int n = sql.length();
         int i = 0;
 
@@ -30,69 +41,45 @@ public final class SqlStatementSplitter {
             char c = sql.charAt(i);
             char next = i + 1 < n ? sql.charAt(i + 1) : '\0';
 
-            if (c == '-' && next == '-') {                       // line comment
+            if (syntax.delimiterDirective && !hasCode && atLineStart(sql, i)
+                    && sql.regionMatches(true, i, DELIMITER_KEYWORD, 0, DELIMITER_KEYWORD.length())
+                    && i + DELIMITER_KEYWORD.length() < n
+                    && Character.isWhitespace(sql.charAt(i + DELIMITER_KEYWORD.length()))) {
+                int end = sql.indexOf('\n', i);
+                end = end < 0 ? n : end;
+                String value = sql.substring(i + DELIMITER_KEYWORD.length(), end).trim();
+                if (!value.isEmpty()) {
+                    delimiter = value;
+                }
+                current.setLength(0); // drop comments collected before the directive
+                i = end;
+            } else if (isLineComment(sql, i, c, next, syntax)) {
                 int end = sql.indexOf('\n', i);
                 end = end < 0 ? n : end;
                 current.append(sql, i, end);
                 i = end;
-            } else if (c == '/' && next == '*') {                // block comment, possibly nested
-                int depth = 0;
-                int j = i;
-                while (j < n) {
-                    if (sql.startsWith("/*", j)) {
-                        depth++;
-                        j += 2;
-                    } else if (sql.startsWith("*/", j)) {
-                        depth--;
-                        j += 2;
-                        if (depth == 0) {
-                            break;
-                        }
-                    } else {
-                        j++;
-                    }
-                }
-                current.append(sql, i, j);
-                i = j;
-            } else if (c == '\'') {                              // string literal
-                boolean backslashEscapes = isEscapeStringPrefix(current);
-                int j = i + 1;
-                while (j < n) {
-                    char ch = sql.charAt(j);
-                    if (backslashEscapes && ch == '\\') {
-                        j += 2;
-                    } else if (ch == '\'') {
-                        if (j + 1 < n && sql.charAt(j + 1) == '\'') {
-                            j += 2;
-                        } else {
-                            j++;
-                            break;
-                        }
-                    } else {
-                        j++;
-                    }
-                }
-                j = Math.min(j, n);
-                current.append(sql, i, j);
-                i = j;
+            } else if (c == '/' && next == '*') {
+                int end = blockCommentEnd(sql, i, syntax.nestedBlockComments);
+                current.append(sql, i, end);
+                i = end;
+            } else if (c == '\'') {
+                boolean backslash = syntax.backslashEscapesInAllStrings
+                        || (syntax.escapeStringPrefix && isEscapeStringPrefix(current));
+                int end = quotedEnd(sql, i, '\'', backslash);
+                current.append(sql, i, end);
+                i = end;
                 hasCode = true;
-            } else if (c == '"') {                               // quoted identifier
-                int j = i + 1;
-                while (j < n) {
-                    if (sql.charAt(j) == '"') {
-                        if (j + 1 < n && sql.charAt(j + 1) == '"') {
-                            j += 2;
-                            continue;
-                        }
-                        j++;
-                        break;
-                    }
-                    j++;
-                }
-                current.append(sql, i, j);
-                i = j;
+            } else if (c == '"') {
+                int end = quotedEnd(sql, i, '"', syntax.backslashEscapesInAllStrings);
+                current.append(sql, i, end);
+                i = end;
                 hasCode = true;
-            } else if (c == '$' && dollarTagEnd(sql, i, current) > 0) {   // $tag$ ... $tag$
+            } else if (c == '`' && syntax.backtickIdentifiers) {
+                int end = quotedEnd(sql, i, '`', false);
+                current.append(sql, i, end);
+                i = end;
+                hasCode = true;
+            } else if (c == '$' && syntax.dollarQuotes && dollarTagEnd(sql, i, current) > 0) {
                 int tagEnd = dollarTagEnd(sql, i, current);
                 String tag = sql.substring(i, tagEnd);
                 int close = sql.indexOf(tag, tagEnd);
@@ -100,13 +87,13 @@ public final class SqlStatementSplitter {
                 current.append(sql, i, end);
                 i = end;
                 hasCode = true;
-            } else if (c == ';') {
+            } else if (sql.startsWith(delimiter, i)) {
                 if (hasCode) {
                     statements.add(current.toString().trim());
                 }
                 current.setLength(0);
                 hasCode = false;
-                i++;
+                i += delimiter.length();
             } else {
                 current.append(c);
                 if (!Character.isWhitespace(c)) {
@@ -121,6 +108,75 @@ public final class SqlStatementSplitter {
         return statements;
     }
 
+    private static boolean isLineComment(String sql, int i, char c, char next, SqlSyntax syntax) {
+        if (c == '#' && syntax.hashComments) {
+            return true;
+        }
+        if (c != '-' || next != '-') {
+            return false;
+        }
+        if (!syntax.hashComments) { // PostgreSQL/H2: "--" always starts a comment
+            return true;
+        }
+        // MySQL: "--" must be followed by whitespace or end of input
+        return i + 2 >= sql.length() || Character.isWhitespace(sql.charAt(i + 2));
+    }
+
+    private static int blockCommentEnd(String sql, int start, boolean nested) {
+        int n = sql.length();
+        int depth = 0;
+        int j = start;
+        while (j < n) {
+            if (sql.startsWith("/*", j) && (nested || depth == 0)) {
+                depth++;
+                j += 2;
+            } else if (sql.startsWith("*/", j)) {
+                depth--;
+                j += 2;
+                if (depth == 0) {
+                    return j;
+                }
+            } else {
+                j++;
+            }
+        }
+        return n;
+    }
+
+    /** Index just after the closing quote (doubled quotes are escapes; optionally backslash escapes too). */
+    private static int quotedEnd(String sql, int start, char quote, boolean backslashEscapes) {
+        int n = sql.length();
+        int j = start + 1;
+        while (j < n) {
+            char ch = sql.charAt(j);
+            if (backslashEscapes && ch == '\\') {
+                j += 2;
+            } else if (ch == quote) {
+                if (j + 1 < n && sql.charAt(j + 1) == quote) {
+                    j += 2;
+                } else {
+                    return j + 1;
+                }
+            } else {
+                j++;
+            }
+        }
+        return n;
+    }
+
+    private static boolean atLineStart(String sql, int i) {
+        for (int j = i - 1; j >= 0; j--) {
+            char ch = sql.charAt(j);
+            if (ch == '\n') {
+                return true;
+            }
+            if (!Character.isWhitespace(ch)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** True if the literal about to start is a PostgreSQL escape string: {@code E'...'} (but not {@code namE'}). */
     private static boolean isEscapeStringPrefix(StringBuilder current) {
         int len = current.length();
@@ -128,7 +184,7 @@ public final class SqlStatementSplitter {
             return false;
         }
         char last = current.charAt(len - 1);
-        if (last != 'E' && last != 'e') {
+        if (Character.toUpperCase(last) != 'E') {
             return false;
         }
         return len == 1 || !isIdentifierChar(current.charAt(len - 2));

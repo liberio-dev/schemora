@@ -3,16 +3,15 @@ package dev.liberio.schemora.internal.db;
 import dev.liberio.schemora.HistoryEntry;
 
 import java.sql.Connection;
-import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** Reads and writes the one shared history table (decision D2). */
 public final class HistoryTable {
@@ -50,21 +49,7 @@ public final class HistoryTable {
     }
 
     public boolean exists() throws SQLException {
-        DatabaseMetaData meta = connection.getMetaData();
-        String[] tableNames = {table, table.toLowerCase(Locale.ROOT), table.toUpperCase(Locale.ROOT)};
-        String[] schemas = schema == null
-                ? new String[]{connection.getSchema()}
-                : new String[]{schema, schema.toLowerCase(Locale.ROOT), schema.toUpperCase(Locale.ROOT)};
-        for (String s : schemas) {
-            for (String t : tableNames) {
-                try (ResultSet rs = meta.getTables(null, s, t, null)) {
-                    if (rs.next()) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+        return Tables.exists(connection, dialect, schema, table);
     }
 
     /** This service's rows only. Rows of other services are never read during a migration (problem P2). */
@@ -84,29 +69,49 @@ public final class HistoryTable {
         }
     }
 
-    /** Inserts a row. {@code installed_on} is filled by the database clock, not the pod's clock. */
-    public void insert(String serviceName, String version, String description, String type, String script,
-                       Integer checksum, String status, String installedBy, int executionMs, String host,
-                       String schemoraVersion) throws SQLException {
+    /** Inserts a row stamped with the database clock. */
+    public void insert(Row row) throws SQLException {
+        boolean explicitTime = row.installedOn != null;
         String sql = "INSERT INTO " + qualified + " (service_name, version, description, type, script, checksum, "
-                + "status, installed_by, execution_ms, host, schemora_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "status, installed_by, execution_ms, host, schemora_version" + (explicitTime ? ", installed_on" : "")
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" + (explicitTime ? ", ?" : "") + ")";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setString(1, serviceName);
-            ps.setString(2, version);
-            ps.setString(3, truncate(description, 200));
-            ps.setString(4, type);
-            ps.setString(5, truncate(script, 1000));
-            if (checksum == null) {
-                ps.setNull(6, Types.INTEGER);
-            } else {
-                ps.setInt(6, checksum);
+            ps.setString(1, row.serviceName);
+            ps.setString(2, row.version);
+            ps.setString(3, truncate(row.description, 200));
+            ps.setString(4, row.type);
+            ps.setString(5, truncate(row.script, 1000));
+            setInteger(ps, 6, row.checksum);
+            ps.setString(7, row.status);
+            ps.setString(8, truncate(row.installedBy, 100));
+            setInteger(ps, 9, row.executionMs);
+            ps.setString(10, truncate(row.host, 255));
+            ps.setString(11, truncate(row.schemoraVersion, 20));
+            if (explicitTime) {
+                ps.setTimestamp(12, Timestamp.from(row.installedOn));
             }
-            ps.setString(7, status);
-            ps.setString(8, truncate(installedBy, 100));
-            ps.setInt(9, executionMs);
-            ps.setString(10, truncate(host, 255));
-            ps.setString(11, truncate(schemoraVersion, 20));
             ps.executeUpdate();
+        }
+    }
+
+    /** Deletes one row of the given service (the service filter is a safety net). */
+    public int delete(String serviceName, long id) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "DELETE FROM " + qualified + " WHERE id = ? AND service_name = ?")) {
+            ps.setLong(1, id);
+            ps.setString(2, serviceName);
+            return ps.executeUpdate();
+        }
+    }
+
+    /** Updates the stored checksum of one row of the given service. */
+    public int updateChecksum(String serviceName, long id, int checksum) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE " + qualified + " SET checksum = ? WHERE id = ? AND service_name = ?")) {
+            ps.setInt(1, checksum);
+            ps.setLong(2, id);
+            ps.setString(3, serviceName);
+            return ps.executeUpdate();
         }
     }
 
@@ -122,16 +127,24 @@ public final class HistoryTable {
                         rs.getString(4),
                         rs.getString(5),
                         rs.getString(6),
-                        (Integer) nullableInt(rs, 7),
+                        nullableInt(rs, 7),
                         rs.getString(8),
                         rs.getString(9),
                         installedOn == null ? null : installedOn.toInstant(),
-                        (Integer) nullableInt(rs, 11),
+                        nullableInt(rs, 11),
                         rs.getString(12),
                         rs.getString(13)));
             }
         }
         return out;
+    }
+
+    private static void setInteger(PreparedStatement ps, int index, Integer value) throws SQLException {
+        if (value == null) {
+            ps.setNull(index, Types.INTEGER);
+        } else {
+            ps.setInt(index, value);
+        }
     }
 
     private static Integer nullableInt(ResultSet rs, int column) throws SQLException {
@@ -141,5 +154,65 @@ public final class HistoryTable {
 
     private static String truncate(String s, int max) {
         return s == null || s.length() <= max ? s : s.substring(0, max);
+    }
+
+    /** A row to insert. {@code installedOn == null} means "now, by the database clock". */
+    public static final class Row {
+        String serviceName;
+        String version;
+        String description;
+        String type;
+        String script;
+        Integer checksum;
+        String status;
+        String installedBy;
+        Instant installedOn;
+        Integer executionMs;
+        String host;
+        String schemoraVersion;
+
+        public static Row of(String serviceName, String version, String description, String type, String script,
+                             Integer checksum, String status) {
+            Row r = new Row();
+            r.serviceName = serviceName;
+            r.version = version;
+            r.description = description;
+            r.type = type;
+            r.script = script;
+            r.checksum = checksum;
+            r.status = status;
+            return r;
+        }
+
+        public Row installedBy(String installedBy) {
+            this.installedBy = installedBy;
+            return this;
+        }
+
+        public Row installedOn(Instant installedOn) {
+            this.installedOn = installedOn;
+            return this;
+        }
+
+        public Row executionMs(Integer executionMs) {
+            this.executionMs = executionMs;
+            return this;
+        }
+
+        public Row host(String host) {
+            this.host = host;
+            return this;
+        }
+
+        public Row schemoraVersion(String schemoraVersion) {
+            this.schemoraVersion = schemoraVersion;
+            return this;
+        }
+
+        /** As an entry, for planning without writing (validate mode). */
+        public HistoryEntry toEntry(long id, Instant now) {
+            return new HistoryEntry(id, serviceName, version, description, type, script, checksum, status,
+                    installedBy, installedOn == null ? now : installedOn, executionMs, host, schemoraVersion);
+        }
     }
 }

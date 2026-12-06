@@ -61,4 +61,41 @@ class SqlStatementSplitterTest {
         assertThat(SqlStatementSplitter.split("SELECT $1, a$b$c FROM t; SELECT 2"))
                 .containsExactly("SELECT $1, a$b$c FROM t", "SELECT 2");
     }
+
+    // ---- MySQL / MariaDB ------------------------------------------------------------------------------------
+
+    @Test
+    void mysqlBackslashEscapesBackticksAndHashComments() {
+        List<String> s = SqlStatementSplitter.split(
+                "# comment; here\nINSERT INTO `we;ird` VALUES ('it\\'s; ok'); SELECT 2;", SqlSyntax.MYSQL);
+        assertThat(s).hasSize(2);
+        assertThat(s.get(0)).endsWith("INSERT INTO `we;ird` VALUES ('it\\'s; ok')");
+        assertThat(s.get(1)).isEqualTo("SELECT 2");
+    }
+
+    @Test
+    void mysqlDoubleDashNeedsWhitespaceToBeAComment() {
+        assertThat(SqlStatementSplitter.split("SELECT 5--1; -- real comment;\nSELECT 3", SqlSyntax.MYSQL))
+                .hasSize(2).first().isEqualTo("SELECT 5--1");
+    }
+
+    @Test
+    void mysqlDelimiterDirectiveKeepsProcedureBodiesTogether() {
+        String sql = "CREATE TABLE t (id INT);\n"
+                + "DELIMITER //\n"
+                + "CREATE PROCEDURE add_t(IN v INT)\nBEGIN\n  INSERT INTO t VALUES (v);\n  SELECT v;\nEND //\n"
+                + "DELIMITER ;\n"
+                + "CALL add_t(1);";
+        List<String> s = SqlStatementSplitter.split(sql, SqlSyntax.MYSQL);
+        assertThat(s).hasSize(3);
+        assertThat(s.get(0)).isEqualTo("CREATE TABLE t (id INT)");
+        assertThat(s.get(1)).startsWith("CREATE PROCEDURE add_t").contains("INSERT INTO t VALUES (v);")
+                .endsWith("END");
+        assertThat(s.get(2)).isEqualTo("CALL add_t(1)");
+    }
+
+    @Test
+    void dollarSignsAreOrdinaryInMysql() {
+        assertThat(SqlStatementSplitter.split("SELECT '$$'; SELECT 2", SqlSyntax.MYSQL)).hasSize(2);
+    }
 }

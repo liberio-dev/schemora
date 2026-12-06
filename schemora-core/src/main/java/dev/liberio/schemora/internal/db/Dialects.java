@@ -20,8 +20,14 @@ public final class Dialects {
             if (product.equals("H2")) {
                 return new H2Dialect();
             }
+            if (product.equals("MySQL")) {
+                return new MySqlDialect("MySQL");
+            }
+            if (product.equals("MariaDB")) {
+                return new MySqlDialect("MariaDB");
+            }
         }
         throw new SchemoraException("Database '" + product + "' is not supported yet. "
-                + "Supported in this version: PostgreSQL 10+, and H2 for tests.");
+                + "Supported in this version: PostgreSQL 10+, MySQL 8+, MariaDB 10.5+, and H2 for tests.");
     }
 }

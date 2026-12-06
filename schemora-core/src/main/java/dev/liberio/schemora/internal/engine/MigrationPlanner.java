@@ -45,6 +45,7 @@ public final class MigrationPlanner {
         Map<MigrationVersion, HistoryEntry> appliedVersioned = new HashMap<MigrationVersion, HistoryEntry>();
         Map<String, HistoryEntry> latestRepeatable = new HashMap<String, HistoryEntry>();
         MigrationVersion maxApplied = null;
+        MigrationVersion baseline = null;
         for (HistoryEntry row : ownRows) {
             if (row.isFailed()) {
                 errors.add(row.getScript() + " FAILED on " + row.getInstalledOn() + " (host " + row.getHost()
@@ -57,6 +58,12 @@ public final class MigrationPlanner {
             }
             if (row.isRepeatable()) {
                 latestRepeatable.put(row.getScript(), row);
+            } else if (row.isBaseline()) {
+                MigrationVersion v = parseStored(row, errors);
+                if (v != null) {
+                    baseline = max(baseline, v);
+                    maxApplied = max(maxApplied, v);
+                }
             } else {
                 MigrationVersion v = parseStored(row, errors);
                 if (v != null) {
@@ -78,7 +85,7 @@ public final class MigrationPlanner {
                     warnings.add("V" + version + " (" + row.getScript() + ") of service '" + serviceName
                             + "' was applied on " + row.getInstalledOn() + " but its file is no longer present.");
                 }
-            } else if (HistoryEntry.TYPE_SQL.equals(row.getType()) && row.getChecksum() != null
+            } else if (hasComparableChecksum(row) && row.getChecksum() != null
                     && row.getChecksum() != local.getChecksum()) {
                 errors.add(local.getLocation() + " was changed after it was applied on " + row.getInstalledOn()
                         + " (checksum " + row.getChecksum() + " in history, " + local.getChecksum() + " now). "
@@ -91,8 +98,13 @@ public final class MigrationPlanner {
         }
 
         List<ResolvedMigration> pending = new ArrayList<ResolvedMigration>();
+        int belowBaseline = 0;
         for (ResolvedMigration m : localVersioned.values()) {
             if (appliedVersioned.containsKey(m.getVersion())) {
+                continue;
+            }
+            if (baseline != null && !m.getVersion().isNewerThan(baseline)) {
+                belowBaseline++; // already part of the database when the baseline was set
                 continue;
             }
             if (maxApplied != null && maxApplied.isNewerThan(m.getVersion()) && !outOfOrder) {
@@ -102,6 +114,10 @@ public final class MigrationPlanner {
                 continue;
             }
             pending.add(m);
+        }
+        if (belowBaseline > 0) {
+            infos.add("service '" + serviceName + "': " + belowBaseline + " migration(s) at or below baseline V"
+                    + baseline + " are treated as already applied.");
         }
         for (ResolvedMigration m : localRepeatable) {
             HistoryEntry last = latestRepeatable.get(m.getScript());
@@ -139,6 +155,11 @@ public final class MigrationPlanner {
             }
         }
         return current;
+    }
+
+    /** Rows whose checksum describes a file that must not change: run by Schemora or imported from Flyway. */
+    private static boolean hasComparableChecksum(HistoryEntry row) {
+        return HistoryEntry.TYPE_SQL.equals(row.getType()) || HistoryEntry.TYPE_IMPORTED.equals(row.getType());
     }
 
     private static MigrationVersion parseStored(HistoryEntry row, List<String> errors) {

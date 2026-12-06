@@ -46,7 +46,7 @@ public final class MigrationExecutor {
     }
 
     public void apply(ResolvedMigration migration) throws SQLException {
-        List<String> statements = SqlStatementSplitter.split(migration.getSql());
+        List<String> statements = SqlStatementSplitter.split(migration.getSql(), dialect.syntax());
         boolean transactional = dialect.supportsTransactionalDdl() && !anyNonTransactional(statements);
         if (dialect.supportsTransactionalDdl() && !transactional) {
             LOG.info("Schemora: " + migration.getScript() + " contains a statement that cannot run in a transaction"
@@ -114,17 +114,14 @@ public final class MigrationExecutor {
     }
 
     private void record(ResolvedMigration migration, String status, long start) throws SQLException {
-        history.insert(serviceName,
-                migration.isRepeatable() ? null : migration.getVersion().toString(),
-                migration.getDescription(),
-                HistoryEntry.TYPE_SQL,
-                migration.getScript(),
-                migration.getChecksum(),
-                status,
-                installedBy,
-                (int) Math.min(Integer.MAX_VALUE, elapsed(start)),
-                host,
-                schemoraVersion);
+        history.insert(HistoryTable.Row.of(serviceName,
+                        migration.isRepeatable() ? null : migration.getVersion().toString(),
+                        migration.getDescription(), HistoryEntry.TYPE_SQL, migration.getScript(),
+                        migration.getChecksum(), status)
+                .installedBy(installedBy)
+                .executionMs((int) Math.min(Integer.MAX_VALUE, elapsed(start)))
+                .host(host)
+                .schemoraVersion(schemoraVersion));
     }
 
     private boolean anyNonTransactional(List<String> statements) {

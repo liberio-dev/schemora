@@ -1,6 +1,7 @@
 package dev.liberio.schemora.internal.db;
 
 import dev.liberio.schemora.SchemoraException;
+import dev.liberio.schemora.internal.sql.SqlSyntax;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -22,6 +23,21 @@ public final class H2Dialect implements Dialect {
     @Override
     public String name() {
         return "H2";
+    }
+
+    @Override
+    public SqlSyntax syntax() {
+        return SqlSyntax.H2;
+    }
+
+    @Override
+    public String quote(String identifier) {
+        return "\"" + identifier.replace("\"", "\"\"") + "\"";
+    }
+
+    @Override
+    public boolean schemaIsCatalog() {
+        return false;
     }
 
     @Override

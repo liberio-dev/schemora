@@ -2,6 +2,7 @@ package dev.liberio.schemora;
 
 import dev.liberio.schemora.internal.db.DatabaseLock;
 import dev.liberio.schemora.internal.db.PostgresDialect;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -242,6 +243,19 @@ class SchemoraPostgresTest {
         assertThat(Schemora.builder().dataSource(shared).serviceName("x").historySchema("schemora").build().history())
                 .extracting(HistoryEntry::getServiceName).containsExactly("orders", "billing");
         assertThat(tableExists("schemora_history")).isFalse(); // nothing in public
+    }
+
+    @Test
+    void a3_flywayHistoryOnPostgresIsTakenOver() {
+        String location = orders();
+        Flyway.configure().dataSource(shared).locations(location).load().migrate();
+
+        MigrateResult result = schemora(shared, "orders", location).migrate();
+
+        assertThat(result.getAppliedMigrations()).isEmpty();
+        assertThat(result.getCurrentVersion()).isEqualTo("5");
+        assertThat(schemora(shared, "x", location).history()).extracting(HistoryEntry::getType)
+                .containsExactly("IMPORTED", "IMPORTED");
     }
 
     private static int pid(Connection c) throws SQLException {
