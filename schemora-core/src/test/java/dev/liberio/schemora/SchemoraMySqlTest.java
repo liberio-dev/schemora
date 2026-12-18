@@ -77,33 +77,33 @@ class SchemoraMySqlTest {
         return Schemora.builder().dataSource(db).serviceName(service).locations(location).build();
     }
 
-    private String sip() {
-        return folder(files, "sip",
-                "V1__create_sip_mandates.sql", "CREATE TABLE sip_mandates (id BIGINT PRIMARY KEY);",
-                "V5__add_step_up.sql", "ALTER TABLE sip_mandates ADD COLUMN step_up_percent DECIMAL(5,2);");
+    private String catalog() {
+        return folder(files, "catalog",
+                "V1__create_products.sql", "CREATE TABLE products (id BIGINT PRIMARY KEY);",
+                "V5__add_discount.sql", "ALTER TABLE products ADD COLUMN discount_percent DECIMAL(5,2);");
     }
 
     private String orders() {
         return folder(files, "orders",
-                "V1__create_mf_orders.sql", "CREATE TABLE mf_orders (id BIGINT PRIMARY KEY);",
-                "V5__add_folio.sql", "ALTER TABLE mf_orders ADD COLUMN folio_number VARCHAR(30);");
+                "V1__create_purchase_orders.sql", "CREATE TABLE purchase_orders (id BIGINT PRIMARY KEY);",
+                "V5__add_invoice.sql", "ALTER TABLE purchase_orders ADD COLUMN invoice_number VARCHAR(30);");
     }
 
     @Test
     void a1_a2_a6_twoServicesSameVersionsOneDatabase() {
-        schemora(shared, "sip-service", sip()).migrate();
+        schemora(shared, "catalog-service", catalog()).migrate();
         schemora(shared, "order-service", orders()).migrate();
-        schemora(shared, "sip-service", sip()).migrate();
+        schemora(shared, "catalog-service", catalog()).migrate();
 
-        assertThat(schemora(shared, "x", sip()).history())
+        assertThat(schemora(shared, "x", catalog()).history())
                 .extracting(e -> e.getServiceName() + ":" + e.getVersion() + ":" + e.getStatus())
-                .containsExactly("sip-service:1:SUCCESS", "sip-service:5:SUCCESS",
+                .containsExactly("catalog-service:1:SUCCESS", "catalog-service:5:SUCCESS",
                         "order-service:1:SUCCESS", "order-service:5:SUCCESS");
     }
 
     @Test
     void a5_manyPodsAtOnceApplyEachMigrationExactlyOnce() throws Exception {
-        final String[] services = {"kyc-service", "sip-service", "order-service"};
+        final String[] services = {"customer-service", "catalog-service", "order-service"};
         final List<String> locations = new ArrayList<String>();
         for (String s : services) {
             String t = s.replace("-service", "") + "_t";
@@ -142,7 +142,7 @@ class SchemoraMySqlTest {
 
     @Test
     void killedPodNeverLeavesAStuckLock() throws Exception {
-        schemora(shared, "sip-service", sip()).migrate();
+        schemora(shared, "catalog-service", catalog()).migrate();
         Connection crashingPod = shared.getConnection();
         DatabaseLock held = new MySqlDialect("MySQL").acquireLock(crashingPod, "schemora:schemora_history",
                 Duration.ofSeconds(5));
@@ -176,36 +176,36 @@ class SchemoraMySqlTest {
     @Test
     void failedMigrationRecordsFailedRowBecauseMysqlCannotRollBackDdl() {
         String location = folder(files, "orders-fail",
-                "V1__create_mf_orders.sql", "CREATE TABLE mf_orders (id BIGINT PRIMARY KEY);",
-                "V2__half.sql", "CREATE TABLE redemption_audit (id BIGINT);\nALTER TABLE mf_ordrs ADD COLUMN x INT;");
+                "V1__create_purchase_orders.sql", "CREATE TABLE purchase_orders (id BIGINT PRIMARY KEY);",
+                "V2__half.sql", "CREATE TABLE redemption_audit (id BIGINT);\nALTER TABLE purchase_ordrs ADD COLUMN x INT;");
 
         assertThatThrownBy(() -> schemora(shared, "order-service", location).migrate())
                 .hasMessageContaining("failed at statement #2 of 2")
                 .hasMessageContaining("MySQL cannot roll back schema changes");
         assertThat(schemora(shared, "x", location).history())
                 .extracting(e -> e.getVersion() + ":" + e.getStatus()).containsExactly("1:SUCCESS", "2:FAILED");
-        assertThat(schemora(shared, "sip-service", sip()).migrate().getAppliedMigrations()).hasSize(2);
+        assertThat(schemora(shared, "catalog-service", catalog()).migrate().getAppliedMigrations()).hasSize(2);
     }
 
     @Test
     void storedProcedureWithDelimiter() {
-        String location = folder(files, "nav-proc",
-                "V1__create_nav.sql", "CREATE TABLE nav_history (code VARCHAR(20), nav DECIMAL(12,4));",
+        String location = folder(files, "price-proc",
+                "V1__create_price_history.sql", "CREATE TABLE price_history (code VARCHAR(20), price DECIMAL(12,4));",
                 "V2__proc.sql", "DELIMITER //\n"
-                        + "CREATE PROCEDURE add_nav(IN c VARCHAR(20), IN n DECIMAL(12,4))\n"
-                        + "BEGIN\n  INSERT INTO nav_history VALUES (c, n);\n  SELECT COUNT(*) FROM nav_history;\nEND //\n"
+                        + "CREATE PROCEDURE add_price(IN c VARCHAR(20), IN n DECIMAL(12,4))\n"
+                        + "BEGIN\n  INSERT INTO price_history VALUES (c, n);\n  SELECT COUNT(*) FROM price_history;\nEND //\n"
                         + "DELIMITER ;\n"
-                        + "CALL add_nav('INF209K01VN2', 52.1834);");
+                        + "CALL add_price('SKU-1001', 52.1834);");
 
-        assertThat(schemora(shared, "nav-service", location).migrate().getAppliedMigrations()).hasSize(2);
+        assertThat(schemora(shared, "pricing-service", location).migrate().getAppliedMigrations()).hasSize(2);
     }
 
     @Test
     void a3_flywayHistoryOnMysqlIsTakenOver() {
-        String location = sip();
+        String location = catalog();
         Flyway.configure().dataSource(shared).locations(location).load().migrate();
 
-        MigrateResult result = schemora(shared, "sip-service", location).migrate();
+        MigrateResult result = schemora(shared, "catalog-service", location).migrate();
 
         assertThat(result.getAppliedMigrations()).isEmpty();
         assertThat(schemora(shared, "x", location).history()).extracting(HistoryEntry::getType)
@@ -217,12 +217,12 @@ class SchemoraMySqlTest {
         try (Connection c = shared.getConnection(); Statement st = c.createStatement()) {
             st.execute("CREATE DATABASE IF NOT EXISTS platform_meta");
         }
-        Schemora.builder().dataSource(shared).serviceName("sip-service").locations(sip())
+        Schemora.builder().dataSource(shared).serviceName("catalog-service").locations(catalog())
                 .historySchema("platform_meta").build().migrate();
 
         assertThat(Schemora.builder().dataSource(shared).serviceName("x").historySchema("platform_meta").build()
                 .history()).hasSize(2);
-        assertThat(schemora(shared, "x", sip()).history()).isEmpty();
+        assertThat(schemora(shared, "x", catalog()).history()).isEmpty();
     }
 
     @Test
@@ -232,10 +232,10 @@ class SchemoraMySqlTest {
         }
         DataSource maria = mariadb("maria_shared");
 
-        schemora(maria, "sip-service", sip()).migrate();
+        schemora(maria, "catalog-service", catalog()).migrate();
         schemora(maria, "order-service", orders()).migrate();
 
-        assertThat(schemora(maria, "x", sip()).history()).hasSize(4).allMatch(HistoryEntry::isSuccess);
+        assertThat(schemora(maria, "x", catalog()).history()).hasSize(4).allMatch(HistoryEntry::isSuccess);
         try (Connection c = maria.getConnection()) {
             assertThat(c.getMetaData().getDatabaseProductName()).isEqualTo("MariaDB");
         }

@@ -52,11 +52,11 @@ class FlywayImportBaselineRepairTest {
         }
     }
 
-    private String sipService() {
-        return folder(files, "sip-service",
-                "V1__create_sip_mandates.sql", "CREATE TABLE sip_mandates (id BIGINT PRIMARY KEY, amount DECIMAL(12,2));",
-                "V2__add_step_up.sql", "ALTER TABLE sip_mandates ADD COLUMN step_up_percent DECIMAL(5,2);",
-                "R__active_sips.sql", "CREATE OR REPLACE VIEW active_sips AS SELECT id FROM sip_mandates;");
+    private String catalogService() {
+        return folder(files, "catalog-service",
+                "V1__create_products.sql", "CREATE TABLE products (id BIGINT PRIMARY KEY, amount DECIMAL(12,2));",
+                "V2__add_discount.sql", "ALTER TABLE products ADD COLUMN discount_percent DECIMAL(5,2);",
+                "R__active_products.sql", "CREATE OR REPLACE VIEW active_products AS SELECT id FROM products;");
     }
 
     // ---- A3: a service previously on plain Flyway switches over without re-running anything ------------------
@@ -64,99 +64,99 @@ class FlywayImportBaselineRepairTest {
     @Test
     void a3_serviceWithItsOwnFlywayHistorySwitchesWithoutRerunningAnything() throws Exception {
         DataSource db = newDatabase();
-        String location = sipService();
+        String location = catalogService();
         flyway(db, location);
         int flywayRowsBefore = flywayRowCount(db);
 
-        MigrateResult result = schemora(db, "sip-service", location).migrate();
+        MigrateResult result = schemora(db, "catalog-service", location).migrate();
 
         assertThat(result.getAppliedMigrations()).isEmpty();            // CREATE TABLE would have failed otherwise
         assertThat(result.getCurrentVersion()).isEqualTo("2");
-        List<HistoryEntry> history = schemora(db, "sip-service", location).history();
+        List<HistoryEntry> history = schemora(db, "catalog-service", location).history();
         assertThat(history).extracting(e -> e.getVersion() + ":" + e.getType() + ":" + e.getScript())
-                .containsExactly("1:IMPORTED:V1__create_sip_mandates.sql", "2:IMPORTED:V2__add_step_up.sql",
-                        "null:IMPORTED:R__active_sips.sql");
+                .containsExactly("1:IMPORTED:V1__create_products.sql", "2:IMPORTED:V2__add_discount.sql",
+                        "null:IMPORTED:R__active_products.sql");
         assertThat(history).allMatch(e -> "(flyway)".equals(e.getHost()) && e.isSuccess());
         assertThat(flywayRowCount(db)).isEqualTo(flywayRowsBefore);     // Flyway table untouched
 
-        folder(files, "sip-service", "V3__add_pause.sql", "ALTER TABLE sip_mandates ADD COLUMN paused BOOLEAN;");
-        assertThat(schemora(db, "sip-service", location).migrate().getAppliedMigrations())
+        folder(files, "catalog-service", "V3__add_pause.sql", "ALTER TABLE products ADD COLUMN paused BOOLEAN;");
+        assertThat(schemora(db, "catalog-service", location).migrate().getAppliedMigrations())
                 .containsExactly("V3__add_pause.sql");
     }
 
     @Test
     void sharedFlywayHistoryIsSplitBetweenServicesByChecksum() throws Exception {
         DataSource db = newDatabase();
-        String sip = folder(files, "sip",
-                "V1__create_sip_mandates.sql", "CREATE TABLE sip_mandates (id BIGINT PRIMARY KEY);",
-                "V2__add_amount.sql", "ALTER TABLE sip_mandates ADD COLUMN amount DECIMAL(12,2);");
+        String catalog = folder(files, "catalog",
+                "V1__create_products.sql", "CREATE TABLE products (id BIGINT PRIMARY KEY);",
+                "V2__add_amount.sql", "ALTER TABLE products ADD COLUMN amount DECIMAL(12,2);");
         // teams sharing one Flyway table had to reserve version numbers: orders got 3 and 4
         String orders = folder(files, "orders",
-                "V3__create_mf_orders.sql", "CREATE TABLE mf_orders (id BIGINT PRIMARY KEY);",
-                "V4__add_folio.sql", "ALTER TABLE mf_orders ADD COLUMN folio VARCHAR(30);");
-        flyway(db, sip);
+                "V3__create_purchase_orders.sql", "CREATE TABLE purchase_orders (id BIGINT PRIMARY KEY);",
+                "V4__add_invoice.sql", "ALTER TABLE purchase_orders ADD COLUMN invoice VARCHAR(30);");
+        flyway(db, catalog);
         flyway(db, orders);
 
-        assertThat(schemora(db, "sip-service", sip).migrate().getAppliedMigrations()).isEmpty();
+        assertThat(schemora(db, "catalog-service", catalog).migrate().getAppliedMigrations()).isEmpty();
         assertThat(schemora(db, "order-service", orders).migrate().getAppliedMigrations()).isEmpty();
 
-        assertThat(schemora(db, "x", sip).history())
+        assertThat(schemora(db, "x", catalog).history())
                 .extracting(e -> e.getServiceName() + ":" + e.getVersion())
-                .containsExactly("sip-service:1", "sip-service:2", "order-service:3", "order-service:4");
+                .containsExactly("catalog-service:1", "catalog-service:2", "order-service:3", "order-service:4");
     }
 
     @Test
     void ambiguousRowInSharedFlywayHistoryStopsInsteadOfGuessing() throws Exception {
         DataSource db = newDatabase();
-        String kyc = folder(files, "kyc",
-                "V1__init.sql", "CREATE TABLE investors (id BIGINT PRIMARY KEY);",
-                "V2__add_pan.sql", "ALTER TABLE investors ADD COLUMN pan VARCHAR(10);");
-        flyway(db, kyc);
+        String customer = folder(files, "customer",
+                "V1__init.sql", "CREATE TABLE customers (id BIGINT PRIMARY KEY);",
+                "V2__add_pan.sql", "ALTER TABLE customers ADD COLUMN pan VARCHAR(10);");
+        flyway(db, customer);
         // a different service that also has a file called V1__init.sql, with other content
         String payments = folder(files, "payments",
                 "V1__init.sql", "CREATE TABLE payments (id BIGINT PRIMARY KEY);");
-        // ...and the table also has rows that are clearly not payments' (kyc V2), so it is a shared table
+        // ...and the table also has rows that are clearly not payments' (customer V2), so it is a shared table
 
         assertThatThrownBy(() -> schemora(db, "payment-service", payments).migrate())
                 .isInstanceOf(SchemoraException.class)
                 .hasMessageContaining("Cannot safely import the Flyway history of service 'payment-service'")
                 .hasMessageContaining("V1 V1__init.sql");
-        assertThat(schemora(db, "kyc-service", kyc).migrate().getAppliedMigrations()).isEmpty(); // kyc unaffected
+        assertThat(schemora(db, "customer-service", customer).migrate().getAppliedMigrations()).isEmpty(); // customer unaffected
     }
 
     @Test
     void editedFileInDedicatedFlywayHistoryIsReportedLikeFlywayWould() throws Exception {
         DataSource db = newDatabase();
-        String location = sipService();
+        String location = catalogService();
         flyway(db, location);
-        Files.write(files.resolve("sip-service/V1__create_sip_mandates.sql"),
-                "CREATE TABLE sip_mandates (id BIGINT PRIMARY KEY, amount DECIMAL(12,2), x INT);"
+        Files.write(files.resolve("catalog-service/V1__create_products.sql"),
+                "CREATE TABLE products (id BIGINT PRIMARY KEY, amount DECIMAL(12,2), x INT);"
                         .getBytes(StandardCharsets.UTF_8));
 
-        assertThatThrownBy(() -> schemora(db, "sip-service", location).migrate())
-                .hasMessageContaining("V1__create_sip_mandates.sql was changed after it was applied");
+        assertThatThrownBy(() -> schemora(db, "catalog-service", location).migrate())
+                .hasMessageContaining("V1__create_products.sql was changed after it was applied");
     }
 
     @Test
     void flywayBaselineIsTakenOver() throws Exception {
         DataSource db = newDatabase();
         String location = folder(files, "nav",
-                "V1__create_schemes.sql", "CREATE TABLE schemes (code VARCHAR(20) PRIMARY KEY);",
-                "V2__create_nav.sql", "CREATE TABLE nav_history (code VARCHAR(20), nav DECIMAL(12,4));",
-                "V3__index_nav.sql", "CREATE INDEX nav_code_idx ON nav_history (code);");
+                "V1__create_price_lists.sql", "CREATE TABLE price_lists (code VARCHAR(20) PRIMARY KEY);",
+                "V2__create_nav.sql", "CREATE TABLE price_history (code VARCHAR(20), nav DECIMAL(12,4));",
+                "V3__index_nav.sql", "CREATE INDEX nav_code_idx ON price_history (code);");
         // the database was created by hand up to V2, then Flyway was introduced with a baseline at 2
         try (Connection c = db.getConnection(); Statement st = c.createStatement()) {
-            st.execute("CREATE TABLE schemes (code VARCHAR(20) PRIMARY KEY)");
-            st.execute("CREATE TABLE nav_history (code VARCHAR(20), nav DECIMAL(12,4))");
+            st.execute("CREATE TABLE price_lists (code VARCHAR(20) PRIMARY KEY)");
+            st.execute("CREATE TABLE price_history (code VARCHAR(20), nav DECIMAL(12,4))");
         }
         Flyway.configure().dataSource(db).locations(location).baselineVersion("2").baselineOnMigrate(true)
                 .load().migrate();
 
-        MigrateResult result = schemora(db, "nav-service", location).migrate();
+        MigrateResult result = schemora(db, "pricing-service", location).migrate();
 
         assertThat(result.getAppliedMigrations()).isEmpty();
         assertThat(result.getCurrentVersion()).isEqualTo("3");
-        assertThat(schemora(db, "nav-service", location).history())
+        assertThat(schemora(db, "pricing-service", location).history())
                 .extracting(e -> e.getVersion() + ":" + e.getType())
                 .containsExactly("2:BASELINE", "3:IMPORTED");
     }
@@ -164,10 +164,10 @@ class FlywayImportBaselineRepairTest {
     @Test
     void validateModeAcceptsAFlywayManagedDatabaseWithoutWritingAnything() {
         DataSource db = newDatabase();
-        String location = sipService();
+        String location = catalogService();
         flyway(db, location);
 
-        Schemora validating = Schemora.builder().dataSource(db).serviceName("sip-service").locations(location)
+        Schemora validating = Schemora.builder().dataSource(db).serviceName("catalog-service").locations(location)
                 .mode(Mode.VALIDATE).build();
 
         assertThat(validating.migrate().getCurrentVersion()).isEqualTo("2");
@@ -177,10 +177,10 @@ class FlywayImportBaselineRepairTest {
     @Test
     void importCanBeSwitchedOff() {
         DataSource db = newDatabase();
-        String location = sipService();
+        String location = catalogService();
         flyway(db, location);
 
-        assertThatThrownBy(() -> Schemora.builder().dataSource(db).serviceName("sip-service").locations(location)
+        assertThatThrownBy(() -> Schemora.builder().dataSource(db).serviceName("catalog-service").locations(location)
                 .flywayImport(false).build().migrate())
                 .hasMessageContaining("failed at statement #1"); // tries to CREATE an existing table
     }
@@ -227,12 +227,12 @@ class FlywayImportBaselineRepairTest {
     void repairRemovesOwnFailedRowSoTheFixedMigrationRuns() throws Exception {
         DataSource db = newDatabase();
         String location = folder(files, "orders-repair",
-                "V1__create_mf_orders.sql", "CREATE TABLE mf_orders (id BIGINT PRIMARY KEY);",
-                "V2__broken.sql", "ALTER TABLE mf_ordrs ADD COLUMN units DECIMAL(18,4);");
+                "V1__create_purchase_orders.sql", "CREATE TABLE purchase_orders (id BIGINT PRIMARY KEY);",
+                "V2__broken.sql", "ALTER TABLE purchase_ordrs ADD COLUMN units DECIMAL(18,4);");
         assertThatThrownBy(() -> schemora(db, "order-service", location).migrate()).hasMessageContaining("FAILED");
 
         Files.write(files.resolve("orders-repair/V2__broken.sql"),
-                "ALTER TABLE mf_orders ADD COLUMN units DECIMAL(18,4);".getBytes(StandardCharsets.UTF_8));
+                "ALTER TABLE purchase_orders ADD COLUMN units DECIMAL(18,4);".getBytes(StandardCharsets.UTF_8));
         RepairResult repair = schemora(db, "order-service", location).repair();
 
         assertThat(repair.getRemovedFailedMigrations()).containsExactly("V2__broken.sql");
@@ -243,26 +243,26 @@ class FlywayImportBaselineRepairTest {
     @Test
     void repairRealignsChecksumAfterHarmlessEditAndTouchesOnlyOwnRows() throws Exception {
         DataSource db = newDatabase();
-        String sip = folder(files, "sip-repair",
-                "V1__create.sql", "CREATE TABLE sip_mandates (id BIGINT PRIMARY KEY);");
+        String catalog = folder(files, "catalog-repair",
+                "V1__create.sql", "CREATE TABLE products (id BIGINT PRIMARY KEY);");
         String orders = folder(files, "orders-repair2",
-                "V1__create.sql", "CREATE TABLE mf_orders (id BIGINT PRIMARY KEY);");
-        schemora(db, "sip-service", sip).migrate();
+                "V1__create.sql", "CREATE TABLE purchase_orders (id BIGINT PRIMARY KEY);");
+        schemora(db, "catalog-service", catalog).migrate();
         schemora(db, "order-service", orders).migrate();
         Integer ordersChecksum = schemora(db, "x", orders).history().get(1).getChecksum();
 
-        Files.write(files.resolve("sip-repair/V1__create.sql"),
-                "-- SIP mandates\nCREATE TABLE sip_mandates (id BIGINT PRIMARY KEY);".getBytes(StandardCharsets.UTF_8));
-        assertThatThrownBy(() -> schemora(db, "sip-service", sip).migrate()).hasMessageContaining("was changed");
+        Files.write(files.resolve("catalog-repair/V1__create.sql"),
+                "-- Products\nCREATE TABLE products (id BIGINT PRIMARY KEY);".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> schemora(db, "catalog-service", catalog).migrate()).hasMessageContaining("was changed");
 
-        assertThat(schemora(db, "sip-service", sip).repair().getRealignedChecksums()).containsExactly("V1__create.sql");
-        assertThat(schemora(db, "sip-service", sip).migrate().getAppliedMigrations()).isEmpty();
+        assertThat(schemora(db, "catalog-service", catalog).repair().getRealignedChecksums()).containsExactly("V1__create.sql");
+        assertThat(schemora(db, "catalog-service", catalog).migrate().getAppliedMigrations()).isEmpty();
         assertThat(schemora(db, "x", orders).history().get(1).getChecksum()).isEqualTo(ordersChecksum);
     }
 
     @Test
     void repairOnFreshDatabaseDoesNothing() {
-        RepairResult r = schemora(newDatabase(), "sip-service", sipService()).repair();
+        RepairResult r = schemora(newDatabase(), "catalog-service", catalogService()).repair();
         assertThat(r.getRemovedFailedMigrations()).isEmpty();
         assertThat(r.getRealignedChecksums()).isEmpty();
     }

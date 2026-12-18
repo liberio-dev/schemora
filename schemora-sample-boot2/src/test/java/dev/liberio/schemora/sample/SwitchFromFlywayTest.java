@@ -13,7 +13,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Criterion A3: the SIP service ran on plain Flyway until now. After adding the Schemora starter it starts normally,
+ * Criterion A3: the catalog service ran on plain Flyway until now. After adding the Schemora starter it starts normally,
  * takes over the Flyway history and runs nothing twice.
  */
 @Testcontainers(disabledWithoutDocker = true)

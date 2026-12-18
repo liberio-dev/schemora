@@ -54,6 +54,8 @@
         <module>schemora-spring-boot2-starter</module>
         <module>schemora-spring-boot3-autoconfigure</module>
         <module>schemora-spring-boot3-starter</module>
+        <module>schemora-spring-boot4-autoconfigure</module>
+        <module>schemora-spring-boot4-starter</module>
         <!-- example applications, never published -->
         <module>schemora-sample-boot2</module>
         <module>schemora-sample-boot3</module>
@@ -63,11 +65,12 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-        <!-- Bytecode/API level of the library. Default Java 8; Boot 3 modules override to 17. -->
+        <!-- Bytecode/API level of the library. Default Java 8; Boot 3 and Boot 4 modules override to 17. -->
         <maven.compiler.release>8</maven.compiler.release>
 
         <spring-boot2.version>2.7.18</spring-boot2.version>
         <spring-boot3.version>3.5.15</spring-boot3.version>
+        <spring-boot4.version>4.2.1</spring-boot4.version>
 
         <!-- Test-only libraries. All chosen to still support Java 8 class files. -->
         <junit.version>5.11.4</junit.version>
@@ -96,6 +99,11 @@
             <dependency>
                 <groupId>dev.liberio</groupId>
                 <artifactId>schemora-spring-boot3-autoconfigure</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.liberio</groupId>
+                <artifactId>schemora-spring-boot4-autoconfigure</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

@@ -14,6 +14,10 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.mock.env.MockEnvironment;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,17 +28,17 @@ class SchemoraAutoConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class, SchemoraAutoConfiguration.class))
             .withPropertyValues("spring.datasource.url=jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1",
-                    "schemora.locations=classpath:db/sip");
+                    "schemora.locations=classpath:db/catalog");
 
     @Test
     void migratesOnStartup() {
-        runner.withPropertyValues("schemora.service-name=sip-service").run(context -> {
+        runner.withPropertyValues("schemora.service-name=catalog-service").run(context -> {
             assertThat(context).hasNotFailed().hasSingleBean(Schemora.class)
                     .hasSingleBean(SchemoraMigrationInitializer.class);
             List<HistoryEntry> history = context.getBean(Schemora.class).history();
             assertThat(history).extracting(HistoryEntry::getScript)
-                    .containsExactly("V1__create_sip_mandates.sql", "V5__add_step_up.sql");
-            assertThat(history).allMatch(e -> e.getServiceName().equals("sip-service"));
+                    .containsExactly("V1__create_products.sql", "V5__add_discount.sql");
+            assertThat(history).allMatch(e -> e.getServiceName().equals("catalog-service"));
         });
     }
 
@@ -52,7 +56,7 @@ class SchemoraAutoConfigurationTest {
 
     @Test
     void validateModeFailsStartupWhenMigrationsArePending() {
-        runner.withPropertyValues("schemora.service-name=sip-service", "schemora.mode=validate").run(context ->
+        runner.withPropertyValues("schemora.service-name=catalog-service", "schemora.mode=validate").run(context ->
                 assertThat(context).hasFailed().getFailure().rootCause()
                         .hasMessageContaining("2 migration(s) not applied yet"));
     }
@@ -62,7 +66,7 @@ class SchemoraAutoConfigurationTest {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(SchemoraAutoConfiguration.class))
                 .withUserConfiguration(TwoDataSources.class)
-                .withPropertyValues("schemora.service-name=order-service", "schemora.locations=classpath:db/sip",
+                .withPropertyValues("schemora.service-name=order-service", "schemora.locations=classpath:db/catalog",
                         "schemora.targets.reporting.data-source=reportingDataSource",
                         "schemora.targets.reporting.locations=classpath:db/reporting")
                 .run(context -> {
@@ -70,7 +74,7 @@ class SchemoraAutoConfigurationTest {
                     assertThat(context.getBean(SchemoraMigrationInitializer.class).getSchemoras()).hasSize(2);
                     DataSource reporting = context.getBean("reportingDataSource", DataSource.class);
                     assertThat(Schemora.builder().dataSource(reporting).serviceName("x").build().history())
-                            .extracting(HistoryEntry::getScript).containsExactly("V1__create_daily_aum.sql");
+                            .extracting(HistoryEntry::getScript).containsExactly("V1__create_daily_sales.sql");
                 });
     }
 
@@ -93,6 +97,45 @@ class SchemoraAutoConfigurationTest {
         MockEnvironment optOut = new MockEnvironment().withProperty("schemora.disable-spring-flyway", "false");
         processor.postProcessEnvironment(optOut, new SpringApplication());
         assertThat(optOut.getProperty("spring.flyway.enabled")).isNull();
+    }
+
+    @Test
+    void migratesAsSchemoraUserWhenItIsSet() throws Exception {
+        String url = "jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+        try (Connection admin = DriverManager.getConnection(url, "sa", "");
+             Statement st = admin.createStatement()) {
+            st.execute("CREATE USER MIGRATOR PASSWORD 'migrator-secret' ADMIN");
+        }
+        runner.withPropertyValues("spring.datasource.url=" + url, "spring.datasource.username=sa",
+                        "schemora.service-name=catalog-service", "schemora.user=MIGRATOR",
+                        "schemora.password=migrator-secret")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(Schemora.class).history())
+                            .extracting(HistoryEntry::getInstalledBy).containsOnly("MIGRATOR");
+                });
+    }
+
+    @Test
+    void schemoraUrlMigratesItsOwnConnectionNotTheApplications() {
+        String migrationUrl = "jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
+        runner.withPropertyValues("schemora.service-name=catalog-service", "schemora.url=" + migrationUrl,
+                        "schemora.user=sa")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(Schemora.class).history()).hasSize(2);
+                    try (Connection app = context.getBean(DataSource.class).getConnection();
+                         ResultSet tables = app.getMetaData().getTables(null, null, "PRODUCTS", null)) {
+                        assertThat(tables.next()).as("table in the application's database").isFalse();
+                    }
+                });
+    }
+
+    @Test
+    void passwordWithoutUserFailsStartupWithAClearMessage() {
+        runner.withPropertyValues("schemora.service-name=catalog-service", "schemora.password=secret")
+                .run(context -> assertThat(context).hasFailed().getFailure().rootCause()
+                        .hasMessageContaining("schemora.password is set but schemora.user is not"));
     }
 
     @Configuration(proxyBeanMethods = false)

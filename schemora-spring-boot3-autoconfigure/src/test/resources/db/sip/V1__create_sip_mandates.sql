@@ -1,1 +1,0 @@
-CREATE TABLE sip_mandates (id BIGINT PRIMARY KEY, amount DECIMAL(12,2));
