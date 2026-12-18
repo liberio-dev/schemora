@@ -12,7 +12,7 @@
 
     <artifactId>schemora-sample-boot3</artifactId>
     <name>Liberio Schemora Sample (Spring Boot 3)</name>
-    <description>Example "SIP service" using schemora-spring-boot3-starter. Never published.</description>
+    <description>Example "catalog service" using schemora-spring-boot3-starter. Never published.</description>
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>

@@ -1,8 +1,8 @@
 spring:
   application:
-    name: sip-service
+    name: catalog-service
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:55432/investments}
+    url: ${DB_URL:jdbc:postgresql://localhost:55432/shop}
     username: ${DB_USER:postgres}
     password: ${DB_PASSWORD:secret}
   jpa:
@@ -11,4 +11,4 @@ spring:
     open-in-view: false
 
 schemora:
-  service-name: sip-service
+  service-name: catalog-service

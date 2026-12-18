@@ -16,7 +16,7 @@ import java.util.Map;
  *
  * <pre>
  * schemora:
- *   service-name: sip-service      # required
+ *   service-name: catalog-service      # required
  * </pre>
  */
 @ConfigurationProperties(prefix = "schemora")
@@ -26,10 +26,29 @@ public class SchemoraProperties {
     private boolean enabled = true;
 
     /**
-     * Permanent name of this service, e.g. "sip-service". Required. It is part of every history row's key: renaming
+     * Permanent name of this service, e.g. "catalog-service". Required. It is part of every history row's key: renaming
      * it makes Schemora treat the service as new.
      */
     private String serviceName;
+
+    /**
+     * JDBC URL of a separate connection for migrations. Default: spring.datasource.url when schemora.user is set.
+     * Setting schemora.url or schemora.user makes Schemora migrate with credentials of its own, so the
+     * application can run with a database user that cannot change the schema.
+     */
+    private String url;
+
+    /**
+     * Database user that runs migrations, e.g. one allowed to CREATE/ALTER/DROP while the application's user may
+     * only read and write data. Default: the application's user (spring.datasource.username).
+     */
+    private String user;
+
+    /**
+     * Password of schemora.user. Never logged. Falls back to spring.datasource.password only when schemora.user is
+     * not set.
+     */
+    private String password;
 
     /** Where migration files are found. Same default as Flyway. */
     private List<String> locations = new ArrayList<>(Collections.singletonList(Schemora.DEFAULT_LOCATION));
@@ -175,6 +194,30 @@ public class SchemoraProperties {
 
     public void setServiceName(String serviceName) {
         this.serviceName = serviceName;
+    }
+
+    public String getUrl() {
+        return url;
+    }
+
+    public void setUrl(String url) {
+        this.url = url;
+    }
+
+    public String getUser() {
+        return user;
+    }
+
+    public void setUser(String user) {
+        this.user = user;
+    }
+
+    public String getPassword() {
+        return password;
+    }
+
+    public void setPassword(String password) {
+        this.password = password;
     }
 
     public List<String> getLocations() {

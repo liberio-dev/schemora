@@ -29,7 +29,7 @@ Status: **Decided**, **Proposed** (awaiting Tabish), **Open**.
 | B8 | Sample apps `schemora-sample-boot2/3` are reactor modules but never deployed (`maven.deploy.skip`, excluded from Central publishing). | Decided (2026-12-06) | They prove A11 on real JVMs and fat JARs. |
 | B9 | `release` profile adds sources/javadoc/GPG and the Central Publisher Portal plugin with `autoPublish=false`. Empty starters get placeholder sources/javadoc JARs. | Decided (2026-12-06) | Central requires them; manual "Publish" click keeps the first release deliberate. |
 | B10 | GitHub Actions CI: full build on JDK 21, plus tests re-run on real Java 8 and Java 17 JVMs. | Decided (2026-12-06) | Continuous proof of A11. |
-| B11 | Branches: `feature/*` → PR → `staging` (CI uploads a Maven-repository bundle to test in real projects) → `prod` / `main`. Publishing to Maven Central is **on hold** until the Central namespace exists. | Decided (2026-12-06) | Test the real JARs in FundsIndia projects before anything is published. |
+| B11 | Branches: `feature/*` → PR → `staging` (CI uploads a Maven-repository bundle to test in real projects) → `prod` / `main`. Publishing to Maven Central is **on hold** until the Central namespace exists. | Decided (2026-12-06) | Test the real JARs in real projects before anything is published. |
 | B6 | Plugin versions pinned in parent `pluginManagement`. | Decided | Reproducible builds; Central publishing later needs predictable plugin behaviour. |
 
 ## Release 1 scope
@@ -75,7 +75,7 @@ Approved by Tabish on 2026-12-02 by asking to implement the F1 design as recomme
 | V22 | Baseline row: `type=BASELINE`, written only on a service's first run when no Flyway rows were imported. | Same semantics as Flyway's baseline. |
 | V23 | Repair is a Java API method `Schemora.repair()` (own FAILED rows removed, own checksums realigned). No CLI in R1. | Smallest useful repair; trigger for CLI decided with rollback. |
 | V24 | MySQL/MariaDB lock: `GET_LOCK` with a name derived from database + history table (MySQL lock names are server-wide). | Same no-stuck-lock property as PostgreSQL. |
-| V25 | **Microsoft SQL Server 2016+ / Azure SQL supported** (requested by Tabish, 2026-12-06: FundsIndia runs PostgreSQL and SQL Server). Lock: `sp_getapplock` with `@LockOwner='Session'` (freed when the connection dies). Transactional DDL like PostgreSQL (V20: no row on failure). | Same guarantees as the PostgreSQL path. |
+| V25 | **Microsoft SQL Server 2016+ / Azure SQL supported** (requested by Tabish, 2026-12-06). Lock: `sp_getapplock` with `@LockOwner='Session'` (freed when the connection dies). Transactional DDL like PostgreSQL (V20: no row on failure). | Same guarantees as the PostgreSQL path. |
 | V26 | SQL Server scripts are split like SSMS does: a `GO` line ends a batch; `;` still splits normal statements; `CREATE [OR ALTER] PROCEDURE/FUNCTION/TRIGGER/VIEW` extends to the next `GO` (SQL Server requires these to be alone in their batch anyway). `GO n` is rejected. | Teams can paste scripts that already work in SSMS. |
 | V27 | SQL Server history table: `NVARCHAR`, `DATETIMEOFFSET(3)`, uniqueness via a **filtered** unique index `WHERE version IS NOT NULL`. Same column names as on other databases. | SQL Server's UNIQUE treats NULLs as equal and would allow only one repeatable migration per service. |
 

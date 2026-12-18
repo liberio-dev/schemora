@@ -3,9 +3,8 @@
 A walkthrough of everything built so far in `schemora-core` (F1: service-aware DB versioning), with flowcharts,
 sample code, the real messages users see, and every command needed to build, test and try it.
 
-> **About the examples.** They use a mutual-fund investment platform in the style of FundsIndia: several services
-> (KYC, SIP, orders, portfolio, payments, NAV) sharing one PostgreSQL database. Service and table names are
-> **illustrative**, not a real production schema.
+> **About the examples.** They use a fictional online shop: several services (customers, catalog, orders,
+> shipping, payments, pricing) sharing one PostgreSQL database. Service and table names are **illustrative**.
 
 **Status (2026-12-06):** Release 1 scope built: core engine, Flyway import, baseline, repair, PostgreSQL + SQL Server +
 MySQL + MariaDB, Spring Boot 2 and 3 starters, sample apps, release preparation. 100 tests, on Java 8 and Java 21,
@@ -16,7 +15,7 @@ New parts are described in [section 16](#16-added-in-step-2-flyway-import-mysql-
 
 ## Contents
 
-1. [The problem, in fintech terms](#1-the-problem-in-fintech-terms)
+1. [The problem](#1-the-problem)
 2. [The idea in one picture](#2-the-idea-in-one-picture)
 3. [The example platform](#3-the-example-platform)
 4. [Project structure](#4-project-structure)
@@ -35,20 +34,20 @@ New parts are described in [section 16](#16-added-in-step-2-flyway-import-mysql-
 
 ---
 
-## 1. The problem, in fintech terms
+## 1. The problem
 
-An investment platform often grows from one application into many services, while still sharing **one database**
-(`investments`): the KYC team, the SIP team and the orders team all deploy on their own schedule, but against the
+An online shop often grows from one application into many services, while still sharing **one database**
+(`shop`): the customer team, the catalog team and the orders team all deploy on their own schedule, but against the
 same PostgreSQL.
 
 With Flyway, all of them write into **one** `flyway_schema_history` that has no idea which service a row belongs to:
 
 | What happens | Effect on the platform |
 |---|---|
-| SIP team ships `V5__add_step_up.sql`, orders team ships `V5__add_folio_number.sql` | **Version collision.** Flyway sees two V5s. Teams start reserving version numbers in a spreadsheet. |
-| `order-service` restarts and finds SIP's V5 in the history, which it doesn't have locally | **Refuses to start.** The SIP team's deploy just broke order placement. |
+| catalog team ships `V5__add_discount.sql`, orders team ships `V5__add_invoice_number.sql` | **Version collision.** Flyway sees two V5s. Teams start reserving version numbers in a spreadsheet. |
+| `order-service` restarts and finds the catalog team's V5 in the history, which it doesn't have locally | **Refuses to start.** The catalog team's deploy just broke order placement. |
 | 6 pods of 4 services restart together after a node rotation | **Race to migrate.** A pod killed mid-migration leaves a lock behind; nobody starts until someone deletes it by hand. |
-| On-call at 9:15 AM market open: "who changed `mf_orders` last night?" | **No answer** without digging through four repos. |
+| On-call at the start of a big sale: "who changed `purchase_orders` last night?" | **No answer** without digging through four repos. |
 
 ## 2. The idea in one picture
 
@@ -57,18 +56,18 @@ With Flyway, all of them write into **one** `flyway_schema_history` that has no 
 
 ```mermaid
 flowchart LR
-    subgraph DB["Shared PostgreSQL: investments"]
-        H[("schemora_history<br/>sip-service V1, V5<br/>order-service V1, V5<br/>kyc-service V1..V12")]
-        T1[(sip_mandates)]
-        T2[(mf_orders)]
-        T3[(kyc_records)]
+    subgraph DB["Shared PostgreSQL: shop"]
+        H[("schemora_history<br/>catalog-service V1, V5<br/>order-service V1, V5<br/>customer-service V1..V12")]
+        T1[(products)]
+        T2[(purchase_orders)]
+        T3[(customer_addresses)]
     end
-    S1[sip-service] -->|reads only<br/>sip-service rows| H
+    S1[catalog-service] -->|reads only<br/>catalog-service rows| H
     S2[order-service] -->|reads only<br/>order-service rows| H
-    S3[kyc-service] -->|reads only<br/>kyc-service rows| H
+    S3[customer-service] -->|reads only<br/>customer-service rows| H
 ```
 
-A migration's identity is **(service name, version)**. `(sip-service, 5)` and `(order-service, 5)` are different
+A migration's identity is **(service name, version)**. `(catalog-service, 5)` and `(order-service, 5)` are different
 rows, so collisions are impossible, and a service never even looks at another service's rows.
 
 The same design works unchanged when a service has its **own** database: the history table then simply contains
@@ -78,12 +77,12 @@ one service name.
 
 | Service | Owns tables (illustrative) | Example migrations |
 |---|---|---|
-| `kyc-service` | `investors`, `kyc_records`, `nominees` | `V1__create_investors.sql`, `V7__add_ckyc_number.sql` |
-| `sip-service` | `sip_mandates`, `sip_instalments` | `V1__create_sip_mandates.sql`, `V5__add_step_up.sql` |
-| `order-service` | `mf_orders`, `order_status_log` | `V1__create_mf_orders.sql`, `V5__add_folio_number.sql` |
-| `portfolio-service` | `holdings`, `capital_gains` | `V1__create_holdings.sql` |
-| `payment-service` | `payments`, `bank_mandates` | `V1__create_payments.sql` |
-| `nav-service` | `nav_history`, `schemes` | `V1__create_schemes.sql`, `R__latest_nav_view.sql` |
+| `customer-service` | `customers`, `customer_addresses`, `wishlists` | `V1__create_customers.sql`, `V7__add_loyalty_number.sql` |
+| `catalog-service` | `products`, `product_images` | `V1__create_products.sql`, `V5__add_discount.sql` |
+| `order-service` | `purchase_orders`, `order_status_log` | `V1__create_purchase_orders.sql`, `V5__add_invoice_number.sql` |
+| `shipping-service` | `shipments`, `delivery_slots` | `V1__create_shipments.sql` |
+| `payment-service` | `payments`, `refunds` | `V1__create_payments.sql` |
+| `pricing-service` | `price_history`, `price_lists` | `V1__create_price_lists.sql`, `R__latest_price_view.sql` |
 
 Database layouts Schemora supports (all with the same code and settings):
 
@@ -93,13 +92,13 @@ flowchart TB
         P1[payment-service] --> D1[(payments DB<br/>history: payment-service)]
     end
     subgraph T2["T2: shared database"]
-        K[kyc-service] --> D2[(investments DB<br/>history: kyc, sip, order)]
-        S[sip-service] --> D2
+        K[customer-service] --> D2[(shop DB<br/>history: customer, catalog, order)]
+        S[catalog-service] --> D2
         O[order-service] --> D2
     end
     subgraph T3["T3: shared DB, schema per service"]
-        PF[portfolio-service] --> D3[(schema portfolio<br/>schema nav<br/>schema schemora: history)]
-        N[nav-service] --> D3
+        PF[shipping-service] --> D3[(schema shipping<br/>schema pricing<br/>schema schemora: history)]
+        N[pricing-service] --> D3
     end
     subgraph T4["T4: one service, two databases"]
         O2[order-service] --> D4[(orders DB)]
@@ -151,25 +150,25 @@ All built.
 
 ## 5. How a service starts: end-to-end flow
 
-What happens inside `Schemora.migrate()` when, say, `sip-service` starts:
+What happens inside `Schemora.migrate()` when, say, `catalog-service` starts:
 
 ```mermaid
 flowchart TD
-    A([sip-service calls migrate]) --> B[Read migration files<br/>from db/migration]
-    B --> B1{File names valid?<br/>Versions unique<br/>within sip-service?}
+    A([catalog-service calls migrate]) --> B[Read migration files<br/>from db/migration]
+    B --> B1{File names valid?<br/>Versions unique<br/>within catalog-service?}
     B1 -- no --> X1[/SchemoraException:<br/>bad name or duplicate V5/]
     B1 -- yes --> C[Open ONE database connection]
     C --> D[Detect database:<br/>PostgreSQL or H2]
     D --> M{mode?}
-    M -- VALIDATE --> V[Read sip-service rows<br/>change nothing, no lock] --> V1{Anything pending?}
+    M -- VALIDATE --> V[Read catalog-service rows<br/>change nothing, no lock] --> V1{Anything pending?}
     V1 -- yes --> X2[/SchemoraException:<br/>N migrations not applied/]
     V1 -- no --> OK
     M -- MIGRATE --> E[Take migration lock<br/>wait if another pod holds it]
     E --> F[Create schemora_history<br/>if it does not exist]
-    F --> G[Read ONLY sip-service rows]
-    G --> H[Planner: compare local files<br/>with sip-service rows]
+    F --> G[Read ONLY catalog-service rows]
+    G --> H[Planner: compare local files<br/>with catalog-service rows]
     H --> H1{Problems?<br/>edited file, FAILED row,<br/>out of order}
-    H1 -- yes --> X3[/SchemoraException:<br/>only sip-service blocked/]
+    H1 -- yes --> X3[/SchemoraException:<br/>only catalog-service blocked/]
     H1 -- no --> I[For each pending migration, in order]
     I --> J[Split file into statements<br/>run them, write history row]
     J --> I
@@ -205,7 +204,7 @@ flowchart TD
     G -- no --> E3[ERROR: give it a higher version]
 ```
 
-Repeatable files (`R__latest_nav_view.sql`) run after all versioned ones, and run again **whenever their content
+Repeatable files (`R__latest_price_view.sql`) run after all versioned ones, and run again **whenever their content
 changes** (checksum differs from the last time they ran).
 
 All errors are collected and reported **together**, so a developer can fix everything in one go. Every error message
@@ -227,13 +226,13 @@ Flyway fails here by default; Schemora doesn't, so rolling deploys don't crash-l
 
 ## 7. Many pods at once: the lock
 
-At market open, a deploy restarts 5 pods each of `kyc-service`, `sip-service` and `order-service`: 15 pods
+At the start of a big sale, a deploy restarts 5 pods each of `customer-service`, `catalog-service` and `order-service`: 15 pods
 call `migrate()` at the same moment.
 
 ```mermaid
 sequenceDiagram
-    participant K as kyc pod 1
-    participant S as sip pod 3
+    participant K as customer pod 1
+    participant S as catalog pod 3
     participant O as order pod 2
     participant PG as PostgreSQL
     K->>PG: pg_try_advisory_lock(key)
@@ -243,22 +242,22 @@ sequenceDiagram
     O->>PG: pg_try_advisory_lock(key)
     PG-->>O: false
     Note over S,O: retry every 0.5 s,<br/>log holder every 30 s
-    K->>PG: run kyc migrations, write rows
+    K->>PG: run customer migrations, write rows
     K->>PG: pg_advisory_unlock(key)
     S->>PG: pg_try_advisory_lock(key)
     PG-->>S: true
-    S->>PG: run sip migrations
+    S->>PG: run catalog migrations
     S->>PG: unlock
 ```
 
-**Why an advisory lock?** It belongs to the database *connection*. If `kyc pod 1` is killed (OOM, node drained)
+**Why an advisory lock?** It belongs to the database *connection*. If `customer pod 1` is killed (OOM, node drained)
 in the middle, its connection drops and **PostgreSQL frees the lock on its own**. There is no lock row that can get
 stuck, so no 2 AM manual cleanup.
 
 ```mermaid
 sequenceDiagram
-    participant K as kyc pod 1
-    participant S as sip pod 3
+    participant K as customer pod 1
+    participant S as catalog pod 3
     participant PG as PostgreSQL
     K->>PG: lock granted
     S->>PG: try lock: false (waiting...)
@@ -294,7 +293,7 @@ flowchart TD
 ```
 
 Exception on PostgreSQL: statements that cannot run in a transaction (`CREATE INDEX CONCURRENTLY`, `VACUUM`, ...)
-are detected and their migration runs without one, which is common for large tables like `nav_history`.
+are detected and their migration runs without one, which is common for large tables like `price_history`.
 
 ## 9. The history table
 
@@ -323,16 +322,16 @@ CREATE TABLE IF NOT EXISTS schemora_history (
 What the DBA / on-call sees (real output from the demo in section 14, plus illustrative extra rows):
 
 ```
-investments=# SELECT id, service_name, version, script, status, installed_on, host
+shop=# SELECT id, service_name, version, script, status, installed_on, host
               FROM schemora_history ORDER BY id;
 
  id | service_name  | version | script                      | status  | installed_on        | host
 ----+---------------+---------+-----------------------------+---------+---------------------+---------------
-  1 | sip-service   | 1       | V1__create_sip_mandates.sql | SUCCESS | 2026-12-02 09:01:12 | sip-6d9f-x2k
-  2 | sip-service   | 5       | V5__add_step_up.sql         | SUCCESS | 2026-12-02 09:01:12 | sip-6d9f-x2k
-  3 | order-service | 1       | V1__create_mf_orders.sql    | SUCCESS | 2026-12-02 09:03:40 | order-7c4b-p9q
-  4 | order-service | 5       | V5__add_folio_number.sql    | SUCCESS | 2026-12-02 09:03:40 | order-7c4b-p9q
-  5 | nav-service   |         | R__latest_nav_view.sql      | SUCCESS | 2026-12-02 09:05:02 | nav-58aa-t1m
+  1 | catalog-service   | 1       | V1__create_products.sql | SUCCESS | 2026-12-02 09:01:12 | catalog-6d9f-x2k
+  2 | catalog-service   | 5       | V5__add_discount.sql         | SUCCESS | 2026-12-02 09:01:12 | catalog-6d9f-x2k
+  3 | order-service | 1       | V1__create_purchase_orders.sql    | SUCCESS | 2026-12-02 09:03:40 | order-7c4b-p9q
+  4 | order-service | 5       | V5__add_invoice_number.sql    | SUCCESS | 2026-12-02 09:03:40 | order-7c4b-p9q
+  5 | pricing-service   |         | R__latest_price_view.sql      | SUCCESS | 2026-12-02 09:05:02 | pricing-58aa-t1m
 ```
 
 Useful queries:
@@ -355,46 +354,46 @@ SELECT * FROM schemora_history WHERE status = 'FAILED';
 ### 10.1 Migration files (same format as Flyway)
 
 ```
-sip-service/src/main/resources/db/migration/
-├── V1__create_sip_mandates.sql
-├── V5__add_step_up.sql
-└── R__active_sips_view.sql
+catalog-service/src/main/resources/db/migration/
+├── V1__create_products.sql
+├── V5__add_discount.sql
+└── R__active_products_view.sql
 
 order-service/src/main/resources/db/migration/
-├── V1__create_mf_orders.sql
-└── V5__add_folio_number.sql            <- also V5: no conflict with sip-service
+├── V1__create_purchase_orders.sql
+└── V5__add_invoice_number.sql            <- also V5: no conflict with catalog-service
 ```
 
 ```sql
--- sip-service: V1__create_sip_mandates.sql
-CREATE TABLE sip_mandates (
+-- catalog-service: V1__create_products.sql
+CREATE TABLE products (
   id          BIGSERIAL PRIMARY KEY,
-  investor_id BIGINT        NOT NULL,
-  scheme_code VARCHAR(20)   NOT NULL,
+  category_id BIGINT        NOT NULL,
+  sku VARCHAR(20)   NOT NULL,
   amount      NUMERIC(12,2) NOT NULL,
-  sip_day     SMALLINT      NOT NULL CHECK (sip_day BETWEEN 1 AND 28),
+  stock_qty     SMALLINT      NOT NULL CHECK (stock_qty >= 0),
   status      VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE'
 );
 ```
 
 ```sql
--- sip-service: V5__add_step_up.sql   (annual SIP step-up)
-ALTER TABLE sip_mandates ADD COLUMN step_up_percent NUMERIC(5,2) DEFAULT 0;
+-- catalog-service: V5__add_discount.sql   (seasonal discount)
+ALTER TABLE products ADD COLUMN discount_percent NUMERIC(5,2) DEFAULT 0;
 ```
 
 ```sql
--- sip-service: R__active_sips_view.sql   (re-runs whenever edited)
-CREATE OR REPLACE VIEW active_sips AS
-SELECT investor_id, scheme_code, amount, sip_day
-FROM sip_mandates WHERE status = 'ACTIVE';
+-- catalog-service: R__active_products_view.sql   (re-runs whenever edited)
+CREATE OR REPLACE VIEW active_products AS
+SELECT category_id, sku, amount, stock_qty
+FROM products WHERE status = 'ACTIVE';
 ```
 
 ```sql
--- order-service: V1__create_mf_orders.sql
-CREATE TABLE mf_orders (
+-- order-service: V1__create_purchase_orders.sql
+CREATE TABLE purchase_orders (
   id          BIGSERIAL PRIMARY KEY,
-  investor_id BIGINT        NOT NULL,
-  scheme_code VARCHAR(20)   NOT NULL,
+  category_id BIGINT        NOT NULL,
+  sku VARCHAR(20)   NOT NULL,
   order_type  VARCHAR(10)   NOT NULL,  -- PURCHASE / REDEMPTION / SWITCH
   amount      NUMERIC(14,2),
   units       NUMERIC(18,4),
@@ -403,29 +402,29 @@ CREATE TABLE mf_orders (
 ```
 
 ```sql
--- order-service: V5__add_folio_number.sql
-ALTER TABLE mf_orders ADD COLUMN folio_number VARCHAR(30);
+-- order-service: V5__add_invoice_number.sql
+ALTER TABLE purchase_orders ADD COLUMN invoice_number VARCHAR(30);
 ```
 
 PostgreSQL features the splitter handles correctly (semicolons inside the function body, a concurrent index on a
 big table):
 
 ```sql
--- nav-service: V3__nav_audit_trigger.sql
-CREATE FUNCTION touch_nav() RETURNS trigger AS $$
+-- pricing-service: V3__price_audit_trigger.sql
+CREATE FUNCTION touch_price() RETURNS trigger AS $$
 BEGIN
   NEW.updated_at := now();
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER nav_touch BEFORE UPDATE ON nav_history
-  FOR EACH ROW EXECUTE FUNCTION touch_nav();
+CREATE TRIGGER price_touch BEFORE UPDATE ON price_history
+  FOR EACH ROW EXECUTE FUNCTION touch_price();
 ```
 
 ```sql
--- nav-service: V4__index_nav_date.sql   (runs outside a transaction automatically)
-CREATE INDEX CONCURRENTLY nav_history_date_idx ON nav_history (scheme_code, nav_date);
+-- pricing-service: V4__index_price_date.sql   (runs outside a transaction automatically)
+CREATE INDEX CONCURRENTLY price_history_date_idx ON price_history (sku, price_date);
 ```
 
 ### 10.2 Using it from Java (works today)
@@ -435,16 +434,16 @@ import dev.liberio.schemora.HistoryEntry;
 import dev.liberio.schemora.MigrateResult;
 import dev.liberio.schemora.Schemora;
 
-DataSource investmentsDb = ...; // HikariCP, PGSimpleDataSource, ...
+DataSource shopDb = ...; // HikariCP, PGSimpleDataSource, ...
 
-// at startup of sip-service
+// at startup of catalog-service
 MigrateResult result = Schemora.builder()
-        .dataSource(investmentsDb)
-        .serviceName("sip-service")          // required, permanent identity
+        .dataSource(shopDb)
+        .serviceName("catalog-service")          // required, permanent identity
         .build()                              // locations default: classpath:db/migration
         .migrate();
 
-result.getAppliedMigrations();  // [V1__create_sip_mandates.sql, V5__add_step_up.sql]
+result.getAppliedMigrations();  // [V1__create_products.sql, V5__add_discount.sql]
 result.getCurrentVersion();     // "5"
 ```
 
@@ -452,7 +451,7 @@ All options:
 
 ```java
 Schemora schemora = Schemora.builder()
-        .dataSource(investmentsDb)
+        .dataSource(shopDb)
         .serviceName("order-service")
         .locations("classpath:db/migration")          // or "filesystem:/opt/migrations"
         .historySchema("schemora")                    // same in every service (default: current schema)
@@ -486,7 +485,7 @@ Schemora.builder().dataSource(reportingDb).serviceName("order-service")
 A production deployment where only the DBA may change the schema: the service only checks.
 
 ```java
-Schemora.builder().dataSource(investmentsDb).serviceName("kyc-service")
+Schemora.builder().dataSource(shopDb).serviceName("customer-service")
         .mode(Mode.VALIDATE).build().migrate();   // fails startup if anything is pending
 ```
 
@@ -502,7 +501,7 @@ Schemora.builder().dataSource(investmentsDb).serviceName("kyc-service")
 
 ```yaml
 schemora:
-  service-name: sip-service   # property names not final
+  service-name: catalog-service   # property names not final
 ```
 No Java code needed: it will run automatically before JPA starts.
 
@@ -513,30 +512,30 @@ All messages below were produced by the real code (paths shortened).
 **Normal start**
 ```
 INFO: Schemora: service 'order-service' has 2 pending migration(s) on PostgreSQL.
-INFO: Schemora: applied V1__create_mf_orders.sql (7 ms)
-INFO: Schemora: applied V5__add_folio_number.sql (2 ms)
+INFO: Schemora: applied V1__create_purchase_orders.sql (7 ms)
+INFO: Schemora: applied V5__add_invoice_number.sql (2 ms)
 INFO: Schemora: service 'order-service' applied 2 migration(s), now at version 5.
 ```
 
 **Restart, nothing to do**
 ```
-INFO: Schemora: service 'sip-service' is up to date at version 5.
+INFO: Schemora: service 'catalog-service' is up to date at version 5.
 ```
 
 **Someone edited an already-applied file**
 ```
-dev.liberio.schemora.SchemoraException: Service 'sip-service' cannot migrate (other services are not affected):
-  - classpath:db/migration/V1__create_sip_mandates.sql was changed after it was applied on
+dev.liberio.schemora.SchemoraException: Service 'catalog-service' cannot migrate (other services are not affected):
+  - classpath:db/migration/V1__create_products.sql was changed after it was applied on
     2026-12-02T16:29:39Z (checksum -63718831 in history, 1174578666 now). Applied migrations must not be
     edited: revert the change and put it in a new migration.
 ```
 
-**A migration fails on PostgreSQL (typo `mf_ordrs`)**
+**A migration fails on PostgreSQL (typo `purchase_ordrs`)**
 ```
-dev.liberio.schemora.SchemoraException: Migration classpath:db/migration/V6__add_exit_load.sql of service
+dev.liberio.schemora.SchemoraException: Migration classpath:db/migration/V6__add_shipping_fee.sql of service
 'order-service' failed at statement #2 of 2:
-    ALTER TABLE mf_ordrs ADD COLUMN exit_load NUMERIC(5,2)
-  Error: ERROR: relation "mf_ordrs" does not exist (SQL state 42P01)
+    ALTER TABLE purchase_ordrs ADD COLUMN shipping_fee NUMERIC(5,2)
+  Error: ERROR: relation "purchase_ordrs" does not exist (SQL state 42P01)
 All changes of this migration were rolled back. Fix the file and restart.
 ```
 (The `redemption_audit` table created by statement #1 was rolled back too.)
@@ -551,14 +550,14 @@ Service 'order-service' cannot migrate (other services are not affected):
 **Two files with the same version in one service**
 ```
 Duplicate migrations within this service:
-  - version 5 is used twice: classpath:db/migration/V5__add_step_up.sql and
+  - version 5 is used twice: classpath:db/migration/V5__add_discount.sql and
     classpath:db/migration/V5__add_pause_flag.sql
 Versions only need to be unique within one service; rename one of the files.
 ```
 
 **Typo in a file name** (would otherwise be silently skipped)
 ```
-Invalid migration file name 'V6_add_exit_load.sql': missing '__' between version and description,
+Invalid migration file name 'V6_add_shipping_fee.sql': missing '__' between version and description,
 e.g. V5__add_status.sql
 ```
 
@@ -634,8 +633,8 @@ classDiagram
 
 | Acceptance criterion | Scenario | Test |
 |---|---|---|
-| **A1** same version in two services | `sip-service` V5 and `order-service` V5 in one DB | `a1_twoServicesCanBothHaveV1AndV5InOneDatabase` (H2), `a1_a2_a6_...` (PostgreSQL) |
-| **A2** not blocked by others | `order-service` starts while history contains `kyc-service` V99 | `a2_serviceStartsNormallyWhenHistoryContainsOtherServicesMigrations` |
+| **A1** same version in two services | `catalog-service` V5 and `order-service` V5 in one DB | `a1_twoServicesCanBothHaveV1AndV5InOneDatabase` (H2), `a1_a2_a6_...` (PostgreSQL) |
+| **A2** not blocked by others | `order-service` starts while history contains `customer-service` V99 | `a2_serviceStartsNormallyWhenHistoryContainsOtherServicesMigrations` |
 | **A4** own DB = shared DB | `payment-service` on its own DB and on the shared DB: same result | `a4_sameServiceAndConfigWorkOnOwnDatabaseAndOnSharedDatabase`, `a4_sameConfigOnOwnDatabaseAndSharedDatabase` |
 | **A5** many pods at once | 15 pods of 3 services start together; each migration runs once | `a5_manyPodsOfSeveralServicesStartingAtOnceApplyEachMigrationExactlyOnce` |
 | **A6** one view | every row has service, time, host, outcome | `a6_historyListsEveryServiceWithTimeHostAndOutcome` |
@@ -709,25 +708,25 @@ JAVA_HOME=$(/usr/libexec/java_home -v 1.8) mvn validate
 This is exactly the demo whose output is shown in sections 9 and 11.
 
 ```bash
-# 1. a throwaway PostgreSQL called "investments"
-docker run -d --name schemora-demo-db -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=investments \
+# 1. a throwaway PostgreSQL called "shop"
+docker run -d --name schemora-demo-db -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=shop \
   -p 55432:5432 postgres:16-alpine
 
 # 2. migration files of two services, both with V1 and V5
-mkdir -p ~/schemora-demo/sip-service ~/schemora-demo/order-service
+mkdir -p ~/schemora-demo/catalog-service ~/schemora-demo/order-service
 cd ~/schemora-demo
-cat > sip-service/V1__create_sip_mandates.sql <<'EOF'
-CREATE TABLE sip_mandates (id BIGSERIAL PRIMARY KEY, investor_id BIGINT NOT NULL,
-  scheme_code VARCHAR(20) NOT NULL, amount NUMERIC(12,2) NOT NULL, sip_day SMALLINT NOT NULL);
+cat > catalog-service/V1__create_products.sql <<'EOF'
+CREATE TABLE products (id BIGSERIAL PRIMARY KEY, category_id BIGINT NOT NULL,
+  sku VARCHAR(20) NOT NULL, amount NUMERIC(12,2) NOT NULL, stock_qty SMALLINT NOT NULL);
 EOF
-echo "ALTER TABLE sip_mandates ADD COLUMN step_up_percent NUMERIC(5,2) DEFAULT 0;" \
-  > sip-service/V5__add_step_up.sql
-cat > order-service/V1__create_mf_orders.sql <<'EOF'
-CREATE TABLE mf_orders (id BIGSERIAL PRIMARY KEY, investor_id BIGINT NOT NULL,
-  scheme_code VARCHAR(20) NOT NULL, order_type VARCHAR(10) NOT NULL, amount NUMERIC(14,2));
+echo "ALTER TABLE products ADD COLUMN discount_percent NUMERIC(5,2) DEFAULT 0;" \
+  > catalog-service/V5__add_discount.sql
+cat > order-service/V1__create_purchase_orders.sql <<'EOF'
+CREATE TABLE purchase_orders (id BIGSERIAL PRIMARY KEY, category_id BIGINT NOT NULL,
+  sku VARCHAR(20) NOT NULL, order_type VARCHAR(10) NOT NULL, amount NUMERIC(14,2));
 EOF
-echo "ALTER TABLE mf_orders ADD COLUMN folio_number VARCHAR(30);" \
-  > order-service/V5__add_folio_number.sql
+echo "ALTER TABLE purchase_orders ADD COLUMN invoice_number VARCHAR(30);" \
+  > order-service/V5__add_invoice_number.sql
 
 # 3. a small script (jshell = Java's interactive shell; one statement per line)
 cat > demo.jsh <<'EOF'
@@ -735,10 +734,10 @@ import dev.liberio.schemora.*;
 import org.postgresql.ds.PGSimpleDataSource;
 String dir = System.getProperty("user.dir");
 PGSimpleDataSource db = new PGSimpleDataSource();
-db.setUrl("jdbc:postgresql://localhost:55432/investments"); db.setUser("postgres"); db.setPassword("secret");
-System.out.println(Schemora.builder().dataSource(db).serviceName("sip-service").locations("filesystem:" + dir + "/sip-service").build().migrate());
+db.setUrl("jdbc:postgresql://localhost:55432/shop"); db.setUser("postgres"); db.setPassword("secret");
+System.out.println(Schemora.builder().dataSource(db).serviceName("catalog-service").locations("filesystem:" + dir + "/catalog-service").build().migrate());
 System.out.println(Schemora.builder().dataSource(db).serviceName("order-service").locations("filesystem:" + dir + "/order-service").build().migrate());
-System.out.println(Schemora.builder().dataSource(db).serviceName("sip-service").locations("filesystem:" + dir + "/sip-service").build().migrate());
+System.out.println(Schemora.builder().dataSource(db).serviceName("catalog-service").locations("filesystem:" + dir + "/catalog-service").build().migrate());
 /exit
 EOF
 
@@ -746,10 +745,10 @@ EOF
 $(/usr/libexec/java_home -v 21)/bin/jshell --class-path ~/schemora/schemora-core/target/schemora-core-0.1.0-SNAPSHOT.jar:$HOME/.m2/repository/org/postgresql/postgresql/42.7.5/postgresql-42.7.5.jar demo.jsh
 
 # 5. look at the shared history
-docker exec schemora-demo-db psql -U postgres -d investments \
+docker exec schemora-demo-db psql -U postgres -d shop \
   -c "SELECT id, service_name, version, script, status, host FROM schemora_history ORDER BY id;"
 
-# 6. try the failure cases: edit sip-service/V1__... and run step 4 again,
+# 6. try the failure cases: edit catalog-service/V1__... and run step 4 again,
 #    or add order-service/V6__broken.sql with a typo in a table name
 
 # 7. clean up
@@ -758,9 +757,9 @@ docker rm -f schemora-demo-db && rm -rf ~/schemora-demo
 
 Expected output of step 4:
 ```
-MigrateResult{service=sip-service, applied=[V1__create_sip_mandates.sql, V5__add_step_up.sql], currentVersion=5}
-MigrateResult{service=order-service, applied=[V1__create_mf_orders.sql, V5__add_folio_number.sql], currentVersion=5}
-MigrateResult{service=sip-service, applied=[], currentVersion=5}
+MigrateResult{service=catalog-service, applied=[V1__create_products.sql, V5__add_discount.sql], currentVersion=5}
+MigrateResult{service=order-service, applied=[V1__create_purchase_orders.sql, V5__add_invoice_number.sql], currentVersion=5}
+MigrateResult{service=catalog-service, applied=[], currentVersion=5}
 ```
 
 ### 14.6 Git
@@ -785,7 +784,7 @@ git push                         # → github.com/liberio-dev/schemora (private)
 ### 16.1 Switching from Flyway (A3)
 
 `order-service` ran on plain Flyway for two years; its `flyway_schema_history` says V1..V40 are applied. Without
-help, Schemora would run `V1__create_mf_orders.sql` again and crash. On the service's **first** start:
+help, Schemora would run `V1__create_purchase_orders.sql` again and crash. On the service's **first** start:
 
 ```mermaid
 flowchart TD
@@ -809,7 +808,7 @@ The Flyway table is only **read**, never changed. Example log:
 
 ```
 Schemora: 4 row(s) of flyway_schema_history belong to other services and were left alone.
-Schemora: taking over 2 migration(s) of service 'sip-service' from Flyway table flyway_schema_history
+Schemora: taking over 2 migration(s) of service 'catalog-service' from Flyway table flyway_schema_history
           (the Flyway table is not modified).
 ```
 
@@ -833,11 +832,11 @@ RepairResult r = schemora.repair();   // only this service's rows: removes FAILE
 | Splitter extras | `$$` bodies, `E'..'` strings | `DELIMITER //`, backticks, `#` comments, backslash escapes |
 
 ```sql
--- nav-service: V2__add_nav_procedure.sql (MySQL)
+-- pricing-service: V2__add_price_procedure.sql (MySQL)
 DELIMITER //
-CREATE PROCEDURE add_nav(IN c VARCHAR(20), IN n DECIMAL(12,4))
+CREATE PROCEDURE add_price(IN c VARCHAR(20), IN n DECIMAL(12,4))
 BEGIN
-  INSERT INTO nav_history VALUES (c, n);
+  INSERT INTO price_history VALUES (c, n);
 END //
 DELIMITER ;
 ```
@@ -853,19 +852,19 @@ DELIMITER ;
 | History table | `NVARCHAR` columns, `DATETIMEOFFSET(3)`, and a *filtered* unique index `(service_name, version) WHERE version IS NOT NULL`, because SQL Server would otherwise treat all `NULL` versions (repeatable migrations) as duplicates |
 
 ```sql
--- nav-service: V2__add_nav_procedure.sql (SQL Server), written exactly as in SSMS
-CREATE OR ALTER PROCEDURE dbo.add_nav @c NVARCHAR(20), @n DECIMAL(12,4)
+-- pricing-service: V2__add_price_procedure.sql (SQL Server), written exactly as in SSMS
+CREATE OR ALTER PROCEDURE dbo.add_price @c NVARCHAR(20), @n DECIMAL(12,4)
 AS
 BEGIN
   SET NOCOUNT ON;
-  INSERT INTO nav_history (code, nav) VALUES (@c, @n);
+  INSERT INTO price_history (code, price) VALUES (@c, @n);
 END;
 GO
-EXEC dbo.add_nav N'INF209K01VN2', 52.1834;
+EXEC dbo.add_price N'SKU-1001', 52.1834;
 ```
 
 `GO 5` (repeat a batch) is rejected with a clear message. JDBC URL example:
-`jdbc:sqlserver://shared-db:1433;databaseName=investments;encrypt=true`.
+`jdbc:sqlserver://shared-db:1433;databaseName=shop;encrypt=true`.
 
 ### 16.4 Spring Boot starters
 
@@ -897,17 +896,17 @@ sequenceDiagram
 Registration: Boot 3 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`,
 Boot 2 `META-INF/spring.factories`.
 
-`application.yml` of a SIP service with an extra reporting database:
+`application.yml` of a catalog service with an extra reporting database:
 
 ```yaml
 spring:
   application:
-    name: sip-service
+    name: catalog-service
   datasource:
-    url: jdbc:postgresql://shared-db:5432/investments
+    url: jdbc:postgresql://shared-db:5432/shop
 
 schemora:
-  service-name: sip-service
+  service-name: catalog-service
   targets:
     reporting:
       data-source: reportingDataSource      # bean name
@@ -916,12 +915,12 @@ schemora:
 
 ### 16.5 Sample apps (`schemora-sample-boot2`, `schemora-sample-boot3`)
 
-A minimal SIP service: JPA entity `SipMandate`, migrations `V1__create_sip_mandates.sql` and `V5__add_step_up.sql`,
+A minimal catalog service: JPA entity `Product`, migrations `V1__create_products.sql` and `V5__add_discount.sql`,
 Hibernate `ddl-auto: validate` (it would crash if Schemora had not created the tables first). Tests prove a fresh
 database and the switch from Flyway. Run them as real apps:
 
 ```bash
-docker run -d --name schemora-demo-db -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=investments \
+docker run -d --name schemora-demo-db -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=shop \
   -p 55432:5432 postgres:16-alpine
 mvn install -DskipTests
 # Boot 2 on Java 8

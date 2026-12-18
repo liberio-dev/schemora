@@ -1,1 +1,0 @@
-CREATE TABLE daily_aum (as_of DATE PRIMARY KEY, aum DECIMAL(18,2));
