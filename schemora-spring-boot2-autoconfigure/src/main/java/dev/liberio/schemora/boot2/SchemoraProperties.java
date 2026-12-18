@@ -22,8 +22,11 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "schemora")
 public class SchemoraProperties {
 
-    /** Whether Schemora runs on startup. */
-    private boolean enabled = true;
+    /**
+     * Required: true runs migrations on startup, false turns Schemora off. There is no default, so adding the
+     * dependency never runs migrations by accident.
+     */
+    private Boolean enabled;
 
     /**
      * Permanent name of this service, e.g. "catalog-service". Required. It is part of every history row's key: renaming
@@ -180,11 +183,11 @@ public class SchemoraProperties {
         }
     }
 
-    public boolean isEnabled() {
+    public Boolean getEnabled() {
         return enabled;
     }
 
-    public void setEnabled(boolean enabled) {
+    public void setEnabled(Boolean enabled) {
         this.enabled = enabled;
     }
 

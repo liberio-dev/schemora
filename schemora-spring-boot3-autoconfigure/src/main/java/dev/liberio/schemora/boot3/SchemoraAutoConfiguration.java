@@ -14,9 +14,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandi
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 
@@ -28,21 +32,48 @@ import java.util.Map;
 /**
  * Runs Schemora on startup of a Spring Boot 3 application, against the application's {@link DataSource}.
  *
- * <p>Active when there is a single (or primary) DataSource and {@code schemora.enabled} is not false.
- * Requires {@code schemora.service-name}.
+ * <p>Active when there is a single (or primary) DataSource and {@code schemora.enabled=true}.
+ * Requires {@code schemora.enabled} (true or false) and {@code schemora.service-name}: startup fails if either is
+ * missing, so whether migrations run is always a deliberate choice.
  */
 @AutoConfiguration(after = DataSourceAutoConfiguration.class)
 @ConditionalOnClass(Schemora.class)
 @ConditionalOnSingleCandidate(DataSource.class)
-@ConditionalOnProperty(prefix = "schemora", name = "enabled", matchIfMissing = true)
 @EnableConfigurationProperties(SchemoraProperties.class)
 public class SchemoraAutoConfiguration {
 
     private static final Log LOG = LogFactory.getLog(SchemoraAutoConfiguration.class);
+    private static final String ENABLED = "schemora.enabled";
+
+    /**
+     * Fails startup when {@code schemora.enabled} is missing or is not {@code true}/{@code false}: adding the
+     * dependency must never run migrations by accident, and must never silently do nothing either.
+     */
+    @Bean
+    @Conditional(EnabledNotDecided.class)
+    static Object schemoraEnabledRequired(Environment environment) {
+        String value = environment.getProperty(ENABLED);
+        if (value == null) {
+            throw new SchemoraException(ENABLED + " is required: set it to true to run migrations on startup, "
+                    + "or to false to turn Schemora off.");
+        }
+        throw new SchemoraException(ENABLED + " must be true or false, but is '" + value + "'.");
+    }
+
+    /** Matches when {@code schemora.enabled} is missing or is neither true nor false. */
+    static final class EnabledNotDecided implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            String value = context.getEnvironment().getProperty(ENABLED);
+            return value == null
+                    || !("true".equalsIgnoreCase(value.trim()) || "false".equalsIgnoreCase(value.trim()));
+        }
+    }
 
     /** The Schemora instance for the main DataSource; inject it to call {@code history()} or {@code repair()}. */
     @Bean
     @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "schemora", name = "enabled", havingValue = "true")
     public Schemora schemora(DataSource dataSource, SchemoraProperties properties, ResourceLoader resourceLoader,
                              Environment environment) {
         return build(migrationConnection(dataSource, properties, environment), properties,
@@ -81,6 +112,7 @@ public class SchemoraAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "schemora", name = "enabled", havingValue = "true")
     public SchemoraMigrationInitializer schemoraMigrationInitializer(Schemora schemora, SchemoraProperties properties,
                                                                      BeanFactory beanFactory,
                                                                      ResourceLoader resourceLoader,

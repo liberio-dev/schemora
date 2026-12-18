@@ -14,7 +14,7 @@ import java.util.Collections;
  *
  * <p>The setting is added with the <b>lowest</b> priority, so a user who explicitly sets
  * {@code spring.flyway.enabled=true} still gets their way (and a warning). It only acts when Flyway is on the class
- * path, Schemora is enabled, and {@code schemora.disable-spring-flyway} is not false.
+ * path, schemora.enabled is true, and {@code schemora.disable-spring-flyway} is not false.
  * Registered in {@code META-INF/spring.factories}.
  */
 public class SchemoraFlywayEnvironmentPostProcessor implements EnvironmentPostProcessor {
@@ -28,7 +28,7 @@ public class SchemoraFlywayEnvironmentPostProcessor implements EnvironmentPostPr
         if (!ClassUtils.isPresent("org.flywaydb.core.Flyway", classLoader)) {
             return;
         }
-        if (!environment.getProperty("schemora.enabled", Boolean.class, true)
+        if (!environment.getProperty("schemora.enabled", Boolean.class, false)
                 || !environment.getProperty("schemora.disable-spring-flyway", Boolean.class, true)
                 || environment.containsProperty("spring.flyway.enabled")) {
             return;

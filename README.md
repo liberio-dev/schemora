@@ -115,7 +115,10 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A([Service starts]) --> B[Read migration files<br/>from db/migration]
+    A([Service starts]) --> EN{schemora.enabled?}
+    EN -- missing --> ENX[/Startup fails:<br/>set true or false/]
+    EN -- false --> OFF([Schemora off,<br/>app starts])
+    EN -- true --> B[Read migration files<br/>from db/migration]
     B --> C{Mode?}
     C -- validate --> V[Compare files with this<br/>service's rows, change nothing]
     V --> V1{Anything pending<br/>or changed?}
@@ -184,7 +187,7 @@ flowchart LR
 </dependency>
 ```
 
-**2. Name the service:**
+**2. Turn Schemora on and name the service:** both settings are required.
 
 <table>
 <tr><th>application.yml</th><th>application.properties</th></tr>
@@ -193,6 +196,7 @@ flowchart LR
 
 ```yaml
 schemora:
+  enabled: true
   service-name: orders
 ```
 
@@ -200,6 +204,7 @@ schemora:
 <td>
 
 ```properties
+schemora.enabled=true
 schemora.service-name=orders
 ```
 
@@ -267,7 +272,7 @@ Every push to `staging` or `prod` produces a Maven repository bundle. Download i
 ## ⚙️ Configuration
 
 All properties live under `schemora.*`, and IDEs such as IntelliJ IDEA auto-complete them with descriptions.
-Only `service-name` is required.
+Two properties are required: `enabled` and `service-name`.
 
 > [!IMPORTANT]
 > `schemora.service-name` is **permanent**: it is part of every history row's key, so renaming it makes Schemora
@@ -278,8 +283,8 @@ Only `service-name` is required.
 
 | Property | Default | Description |
 |---|---|---|
+| `schemora.enabled` | *required* | `true` runs migrations on startup, `false` turns Schemora off. There is no default: startup fails if it is missing, so adding the dependency never runs migrations by accident. |
 | `schemora.service-name` | *required* | Name of this service: lowercase letters, digits, `-` and `_`. |
-| `schemora.enabled` | `true` | Set to `false` to turn Schemora off. |
 | `schemora.locations` | `classpath:db/migration` | Where migration files are. Also `filesystem:/path`. Sub-folders are scanned. |
 | `schemora.mode` | `migrate` | `validate` changes nothing and fails startup if anything is pending. |
 
@@ -396,6 +401,7 @@ spring:
     password: ${APP_DB_PASSWORD}
 
 schemora:
+  enabled: true
   service-name: orders
   user: migrator                        # owns the schema
   password: ${MIGRATOR_DB_PASSWORD}
@@ -451,7 +457,7 @@ flowchart LR
 
 1. Replace the Flyway dependency with the Schemora starter. You may also keep Flyway on the class path: Schemora
    switches off Spring Boot's Flyway auto-configuration and logs a warning.
-2. Set `schemora.service-name`.
+2. Set `schemora.enabled=true` and `schemora.service-name`.
 3. Deploy. On first start the service takes over its rows and runs nothing twice:
 
 ```
@@ -480,6 +486,7 @@ Schemora which version the database already matches:
 
 ```yaml
 schemora:
+  enabled: true
   service-name: orders
   baseline:
     version: 3          # V1..V3 already exist: record them, do not run them
@@ -500,6 +507,7 @@ databases as named targets:
 
 ```yaml
 schemora:
+  enabled: true
   service-name: orders
   targets:
     reporting:

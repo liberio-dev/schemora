@@ -25,10 +25,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SchemoraAutoConfigurationTest {
 
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+    /** No schemora.enabled: the starter must refuse to guess. */
+    private final ApplicationContextRunner undecided = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class, SchemoraAutoConfiguration.class))
             .withPropertyValues("spring.datasource.url=jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1",
                     "schemora.locations=classpath:db/catalog");
+
+    private final ApplicationContextRunner runner = undecided.withPropertyValues("schemora.enabled=true");
+
+    @Test
+    void missingEnabledFailsStartupWithAClearMessage() {
+        undecided.withPropertyValues("schemora.service-name=catalog-service").run(context ->
+                assertThat(context).hasFailed().getFailure().rootCause()
+                        .hasMessageContaining("schemora.enabled is required"));
+    }
+
+    @Test
+    void enabledMustBeTrueOrFalse() {
+        undecided.withPropertyValues("schemora.service-name=catalog-service", "schemora.enabled=yes").run(context ->
+                assertThat(context).hasFailed().getFailure().rootCause()
+                        .hasMessageContaining("schemora.enabled must be true or false, but is 'yes'"));
+    }
 
     @Test
     void migratesOnStartup() {
@@ -66,7 +83,7 @@ class SchemoraAutoConfigurationTest {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(SchemoraAutoConfiguration.class))
                 .withUserConfiguration(TwoDataSources.class)
-                .withPropertyValues("schemora.service-name=order-service", "schemora.locations=classpath:db/catalog",
+                .withPropertyValues("schemora.enabled=true", "schemora.service-name=order-service", "schemora.locations=classpath:db/catalog",
                         "schemora.targets.reporting.data-source=reportingDataSource",
                         "schemora.targets.reporting.locations=classpath:db/reporting")
                 .run(context -> {
@@ -82,11 +99,16 @@ class SchemoraAutoConfigurationTest {
     void springFlywayIsSwitchedOffUnlessTheUserSaysOtherwise() {
         SchemoraFlywayEnvironmentPostProcessor processor = new SchemoraFlywayEnvironmentPostProcessor();
 
-        MockEnvironment plain = new MockEnvironment();
-        processor.postProcessEnvironment(plain, new SpringApplication());
-        assertThat(plain.getProperty("spring.flyway.enabled")).isEqualTo("false");
+        MockEnvironment enabled = new MockEnvironment().withProperty("schemora.enabled", "true");
+        processor.postProcessEnvironment(enabled, new SpringApplication());
+        assertThat(enabled.getProperty("spring.flyway.enabled")).isEqualTo("false");
 
-        MockEnvironment explicit = new MockEnvironment().withProperty("spring.flyway.enabled", "true");
+        MockEnvironment undecided = new MockEnvironment();
+        processor.postProcessEnvironment(undecided, new SpringApplication());
+        assertThat(undecided.getProperty("spring.flyway.enabled")).isNull();
+
+        MockEnvironment explicit = new MockEnvironment().withProperty("schemora.enabled", "true")
+                .withProperty("spring.flyway.enabled", "true");
         processor.postProcessEnvironment(explicit, new SpringApplication());
         assertThat(explicit.getProperty("spring.flyway.enabled")).isEqualTo("true");
 
@@ -94,7 +116,8 @@ class SchemoraAutoConfigurationTest {
         processor.postProcessEnvironment(off, new SpringApplication());
         assertThat(off.getProperty("spring.flyway.enabled")).isNull();
 
-        MockEnvironment optOut = new MockEnvironment().withProperty("schemora.disable-spring-flyway", "false");
+        MockEnvironment optOut = new MockEnvironment().withProperty("schemora.enabled", "true")
+                .withProperty("schemora.disable-spring-flyway", "false");
         processor.postProcessEnvironment(optOut, new SpringApplication());
         assertThat(optOut.getProperty("spring.flyway.enabled")).isNull();
     }

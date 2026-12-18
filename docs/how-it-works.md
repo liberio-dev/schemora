@@ -501,7 +501,8 @@ Schemora.builder().dataSource(shopDb).serviceName("customer-service")
 
 ```yaml
 schemora:
-  service-name: catalog-service   # property names not final
+  enabled: true                   # required
+  service-name: catalog-service
 ```
 No Java code needed: it will run automatically before JPA starts.
 
@@ -906,6 +907,7 @@ spring:
     url: jdbc:postgresql://shared-db:5432/shop
 
 schemora:
+  enabled: true
   service-name: catalog-service
   targets:
     reporting:

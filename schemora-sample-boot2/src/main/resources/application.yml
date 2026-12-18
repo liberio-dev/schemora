@@ -11,4 +11,5 @@ spring:
     open-in-view: false
 
 schemora:
+  enabled: true                # required: true runs migrations on startup, false turns Schemora off
   service-name: catalog-service
