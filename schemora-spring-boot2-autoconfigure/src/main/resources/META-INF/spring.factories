@@ -1,0 +1,6 @@
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+dev.liberio.schemora.boot2.SchemoraAutoConfiguration
+org.springframework.boot.env.EnvironmentPostProcessor=\
+dev.liberio.schemora.boot2.SchemoraFlywayEnvironmentPostProcessor
+org.springframework.boot.sql.init.dependency.DatabaseInitializerDetector=\
+dev.liberio.schemora.boot2.SchemoraDatabaseInitializerDetector

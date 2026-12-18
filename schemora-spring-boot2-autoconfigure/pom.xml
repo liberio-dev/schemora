@@ -14,6 +14,11 @@
     <name>Liberio Schemora Spring Boot 2 Auto-configuration</name>
     <description>Thin adapter wiring schemora-core into Spring Boot 2.x applications.</description>
 
+    <properties>
+        <!-- the Flyway version this Spring Boot generation manages, used only to test that we switch it off -->
+        <flyway-for-tests.version>8.5.13</flyway-for-tests.version>
+    </properties>
+
     <dependencyManagement>
         <dependencies>
             <!-- Pins Spring versions for compiling and testing only. Users never see this BOM. -->
@@ -38,6 +43,34 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
             <optional>true</optional>
+        </dependency>
+        <!-- generates metadata so IDEs auto-complete schemora.* in application.yml -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-configuration-processor</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+            <version>${flyway-for-tests.version}</version>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

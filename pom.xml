@@ -11,7 +11,13 @@
 
     <name>Liberio Schemora (parent)</name>
     <description>Service-aware schema migrations and table ownership for services sharing a relational database.</description>
-    <url>https://liberio.dev</url>
+    <url>https://github.com/liberio-dev/schemora</url>
+    <inceptionYear>2026</inceptionYear>
+
+    <organization>
+        <name>Liberio</name>
+        <url>https://liberio.dev</url>
+    </organization>
 
     <licenses>
         <license>
@@ -23,9 +29,24 @@
 
     <developers>
         <developer>
+            <id>tabish</id>
             <name>Tabish</name>
+            <organization>Liberio</organization>
+            <organizationUrl>https://liberio.dev</organizationUrl>
         </developer>
     </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/liberio-dev/schemora.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/liberio-dev/schemora.git</developerConnection>
+        <url>https://github.com/liberio-dev/schemora</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <issueManagement>
+        <system>GitHub</system>
+        <url>https://github.com/liberio-dev/schemora/issues</url>
+    </issueManagement>
 
     <modules>
         <module>schemora-core</module>
@@ -33,17 +54,34 @@
         <module>schemora-spring-boot2-starter</module>
         <module>schemora-spring-boot3-autoconfigure</module>
         <module>schemora-spring-boot3-starter</module>
+        <module>schemora-spring-boot4-autoconfigure</module>
+        <module>schemora-spring-boot4-starter</module>
+        <!-- example applications, never published -->
+        <module>schemora-sample-boot2</module>
+        <module>schemora-sample-boot3</module>
     </modules>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-        <!-- Bytecode/API level of the library. Default Java 8; Boot 3 modules override to 17. -->
+        <!-- Bytecode/API level of the library. Default Java 8; Boot 3 and Boot 4 modules override to 17. -->
         <maven.compiler.release>8</maven.compiler.release>
 
         <spring-boot2.version>2.7.18</spring-boot2.version>
         <spring-boot3.version>3.5.15</spring-boot3.version>
+        <spring-boot4.version>4.2.1</spring-boot4.version>
+
+        <!-- Test-only libraries. All chosen to still support Java 8 class files. -->
+        <junit.version>5.11.4</junit.version>
+        <assertj.version>3.27.3</assertj.version>
+        <h2.version>2.2.224</h2.version>
+        <postgresql.version>42.7.5</postgresql.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
+        <flyway9.version>9.22.3</flyway9.version>
+        <mysql.version>8.4.0</mysql.version>
+        <mariadb.version>3.5.3</mariadb.version>
+        <mssql.version>12.8.1.jre8</mssql.version>
     </properties>
 
     <dependencyManagement>
@@ -62,6 +100,72 @@
                 <groupId>dev.liberio</groupId>
                 <artifactId>schemora-spring-boot3-autoconfigure</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.liberio</groupId>
+                <artifactId>schemora-spring-boot4-autoconfigure</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- test libraries -->
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.assertj</groupId>
+                <artifactId>assertj-core</artifactId>
+                <version>${assertj.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.h2database</groupId>
+                <artifactId>h2</artifactId>
+                <version>${h2.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${postgresql.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-core</artifactId>
+                <version>${flyway9.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-mysql</artifactId>
+                <version>${flyway9.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.mysql</groupId>
+                <artifactId>mysql-connector-j</artifactId>
+                <version>${mysql.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mariadb.jdbc</groupId>
+                <artifactId>mariadb-java-client</artifactId>
+                <version>${mariadb.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.microsoft.sqlserver</groupId>
+                <artifactId>mssql-jdbc</artifactId>
+                <version>${mssql.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-sqlserver</artifactId>
+                <version>${flyway9.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -105,6 +209,26 @@
                     <artifactId>maven-enforcer-plugin</artifactId>
                     <version>3.5.0</version>
                 </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>3.1.3</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>3.3.1</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-javadoc-plugin</artifactId>
+                    <version>3.11.2</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-gpg-plugin</artifactId>
+                    <version>3.2.7</version>
+                </plugin>
             </plugins>
         </pluginManagement>
 
@@ -136,4 +260,78 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+            Publishing to Maven Central:  mvn -Prelease deploy
+            Adds the sources and javadoc JARs and GPG signatures Central requires, then uploads through the
+            Central Publisher Portal. Needs a GPG key and a "central" server token in ~/.m2/settings.xml.
+            Dry run without signing:      mvn -Prelease -Dgpg.skip package
+        -->
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <configuration>
+                            <doclint>none</doclint>
+                            <!-- internal packages are not public API -->
+                            <excludePackageNames>*.internal.*</excludePackageNames>
+                            <quiet>true</quiet>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.8.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <!-- upload and validate, then press "Publish" in the portal yourself -->
+                            <autoPublish>false</autoPublish>
+                            <excludeArtifacts>
+                                <excludeArtifact>schemora-sample-boot2</excludeArtifact>
+                                <excludeArtifact>schemora-sample-boot3</excludeArtifact>
+                            </excludeArtifacts>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
