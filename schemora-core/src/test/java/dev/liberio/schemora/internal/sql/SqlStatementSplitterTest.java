@@ -116,19 +116,19 @@ class SqlStatementSplitterTest {
 
     @Test
     void sqlServerRoutineBodyRunsToGo() {
-        String sql = "CREATE TABLE nav (code NVARCHAR(20));\n"
+        String sql = "CREATE TABLE price (code NVARCHAR(20));\n"
                 + "GO\n"
                 + "-- keeps NAVs\n"
-                + "CREATE OR ALTER PROCEDURE dbo.add_nav @c NVARCHAR(20) AS\nBEGIN\n  SET NOCOUNT ON;\n"
-                + "  INSERT INTO nav VALUES (@c);\nEND;\n"
+                + "CREATE OR ALTER PROCEDURE dbo.add_price @c NVARCHAR(20) AS\nBEGIN\n  SET NOCOUNT ON;\n"
+                + "  INSERT INTO price VALUES (@c);\nEND;\n"
                 + "GO\n"
-                + "EXEC dbo.add_nav N'INF209K01VN2';";
+                + "EXEC dbo.add_price N'SKU-1001';";
         List<String> s = SqlStatementSplitter.split(sql, SqlSyntax.SQLSERVER);
         assertThat(s).hasSize(3);
-        assertThat(s.get(0)).isEqualTo("CREATE TABLE nav (code NVARCHAR(20))");
+        assertThat(s.get(0)).isEqualTo("CREATE TABLE price (code NVARCHAR(20))");
         assertThat(s.get(1)).startsWith("-- keeps NAVs\nCREATE OR ALTER PROCEDURE")
                 .contains("SET NOCOUNT ON;").endsWith("END;");
-        assertThat(s.get(2)).isEqualTo("EXEC dbo.add_nav N'INF209K01VN2'");
+        assertThat(s.get(2)).isEqualTo("EXEC dbo.add_price N'SKU-1001'");
     }
 
     @Test

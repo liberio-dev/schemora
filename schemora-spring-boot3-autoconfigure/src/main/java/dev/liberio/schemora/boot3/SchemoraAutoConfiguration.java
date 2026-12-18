@@ -43,8 +43,40 @@ public class SchemoraAutoConfiguration {
     /** The Schemora instance for the main DataSource; inject it to call {@code history()} or {@code repair()}. */
     @Bean
     @ConditionalOnMissingBean
-    public Schemora schemora(DataSource dataSource, SchemoraProperties properties, ResourceLoader resourceLoader) {
-        return build(dataSource, properties, properties.getLocations(), resourceLoader);
+    public Schemora schemora(DataSource dataSource, SchemoraProperties properties, ResourceLoader resourceLoader,
+                             Environment environment) {
+        return build(migrationConnection(dataSource, properties, environment), properties,
+                properties.getLocations(), resourceLoader);
+    }
+
+    /**
+     * The connection migrations use: the application's DataSource, or a separate connection when schemora.url or
+     * schemora.user is set, so the application itself can run with a user that cannot change the schema.
+     */
+    static Schemora.Builder migrationConnection(DataSource dataSource, SchemoraProperties p, Environment environment) {
+        boolean separate = StringUtils.hasText(p.getUrl()) || StringUtils.hasText(p.getUser());
+        if (!separate) {
+            if (p.getPassword() != null) {
+                throw new SchemoraException("schemora.password is set but schemora.user is not: set schemora.user "
+                        + "to the database user that runs migrations, or remove schemora.password.");
+            }
+            return Schemora.builder().dataSource(dataSource);
+        }
+        String url = StringUtils.hasText(p.getUrl()) ? p.getUrl() : environment.getProperty("spring.datasource.url");
+        if (!StringUtils.hasText(url)) {
+            throw new SchemoraException("schemora.url is required: schemora.user is set, but there is no "
+                    + "spring.datasource.url to fall back to.");
+        }
+        String user;
+        String password;
+        if (StringUtils.hasText(p.getUser())) {
+            user = p.getUser();
+            password = p.getPassword(); // never the application's password for a different user
+        } else {
+            user = environment.getProperty("spring.datasource.username");
+            password = p.getPassword() != null ? p.getPassword() : environment.getProperty("spring.datasource.password");
+        }
+        return Schemora.builder().dataSource(url, user, password);
     }
 
     @Bean
@@ -78,18 +110,17 @@ public class SchemoraAutoConfiguration {
             throw new SchemoraException(prefix + ".data-source: no DataSource bean named '"
                     + target.getDataSource() + "'", e);
         }
-        return build(dataSource, properties, target.getLocations(), resourceLoader);
+        return build(Schemora.builder().dataSource(dataSource), properties, target.getLocations(), resourceLoader);
     }
 
-    private static Schemora build(DataSource dataSource, SchemoraProperties p, List<String> locations,
+    private static Schemora build(Schemora.Builder connection, SchemoraProperties p, List<String> locations,
                                   ResourceLoader resourceLoader) {
         if (!StringUtils.hasText(p.getServiceName())) {
             throw new SchemoraException("schemora.service-name is required: the permanent name of this service, "
                     + "for example the value of spring.application.name. Set schemora.enabled=false to turn "
                     + "Schemora off.");
         }
-        return Schemora.builder()
-                .dataSource(dataSource)
+        return connection
                 .serviceName(p.getServiceName())
                 .locations(locations)
                 .mode(p.getMode())

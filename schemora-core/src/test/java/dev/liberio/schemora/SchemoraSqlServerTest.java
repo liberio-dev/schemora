@@ -75,16 +75,16 @@ class SchemoraSqlServerTest {
         return Schemora.builder().dataSource(db).serviceName(service).locations(location).build();
     }
 
-    private String sip() {
-        return folder(files, "sip",
-                "V1__create_sip_mandates.sql", "CREATE TABLE sip_mandates (id BIGINT PRIMARY KEY);",
-                "V5__add_step_up.sql", "ALTER TABLE sip_mandates ADD step_up_percent DECIMAL(5,2);");
+    private String catalog() {
+        return folder(files, "catalog",
+                "V1__create_products.sql", "CREATE TABLE products (id BIGINT PRIMARY KEY);",
+                "V5__add_discount.sql", "ALTER TABLE products ADD discount_percent DECIMAL(5,2);");
     }
 
     private String orders() {
         return folder(files, "orders",
-                "V1__create_mf_orders.sql", "CREATE TABLE mf_orders (id BIGINT PRIMARY KEY);",
-                "V5__add_folio.sql", "ALTER TABLE mf_orders ADD folio_number NVARCHAR(30);");
+                "V1__create_purchase_orders.sql", "CREATE TABLE purchase_orders (id BIGINT PRIMARY KEY);",
+                "V5__add_invoice.sql", "ALTER TABLE purchase_orders ADD invoice_number NVARCHAR(30);");
     }
 
     private boolean tableExists(String table) throws SQLException {
@@ -97,13 +97,13 @@ class SchemoraSqlServerTest {
 
     @Test
     void a1_a2_a6_twoServicesSameVersionsOneDatabase() throws SQLException {
-        schemora(shared, "sip-service", sip()).migrate();
+        schemora(shared, "catalog-service", catalog()).migrate();
         schemora(shared, "order-service", orders()).migrate();
-        schemora(shared, "sip-service", sip()).migrate();
+        schemora(shared, "catalog-service", catalog()).migrate();
 
-        List<HistoryEntry> history = schemora(shared, "x", sip()).history();
+        List<HistoryEntry> history = schemora(shared, "x", catalog()).history();
         assertThat(history).extracting(e -> e.getServiceName() + ":" + e.getVersion() + ":" + e.getStatus())
-                .containsExactly("sip-service:1:SUCCESS", "sip-service:5:SUCCESS",
+                .containsExactly("catalog-service:1:SUCCESS", "catalog-service:5:SUCCESS",
                         "order-service:1:SUCCESS", "order-service:5:SUCCESS");
         assertThat(history).allMatch(e -> e.getInstalledOn() != null);
         try (Connection c = shared.getConnection()) {
@@ -114,34 +114,34 @@ class SchemoraSqlServerTest {
     @Test
     void repeatableMigrationsOfSeveralServicesCoexist() throws Exception {
         // SQL Server treats NULLs as equal in UNIQUE constraints; the filtered index must allow many NULL versions
-        String sip = folder(files, "sip-r",
-                "V1__create.sql", "CREATE TABLE sip_mandates (id BIGINT PRIMARY KEY, amount DECIMAL(12,2));",
-                "R__sip_summary.sql", "CREATE OR ALTER VIEW sip_summary AS SELECT COUNT(*) AS n FROM sip_mandates;",
-                "R__sip_total.sql", "CREATE OR ALTER VIEW sip_total AS SELECT SUM(amount) AS t FROM sip_mandates;");
+        String catalog = folder(files, "catalog-r",
+                "V1__create.sql", "CREATE TABLE products (id BIGINT PRIMARY KEY, amount DECIMAL(12,2));",
+                "R__product_summary.sql", "CREATE OR ALTER VIEW product_summary AS SELECT COUNT(*) AS n FROM products;",
+                "R__product_total.sql", "CREATE OR ALTER VIEW product_total AS SELECT SUM(amount) AS t FROM products;");
         String orders = folder(files, "orders-r",
-                "V1__create.sql", "CREATE TABLE mf_orders (id BIGINT PRIMARY KEY);",
-                "R__orders_summary.sql", "CREATE OR ALTER VIEW orders_summary AS SELECT COUNT(*) AS n FROM mf_orders;");
+                "V1__create.sql", "CREATE TABLE purchase_orders (id BIGINT PRIMARY KEY);",
+                "R__orders_summary.sql", "CREATE OR ALTER VIEW orders_summary AS SELECT COUNT(*) AS n FROM purchase_orders;");
 
-        schemora(shared, "sip-service", sip).migrate();
+        schemora(shared, "catalog-service", catalog).migrate();
         schemora(shared, "order-service", orders).migrate();
-        Files.write(files.resolve("sip-r/R__sip_summary.sql"),
-                "CREATE OR ALTER VIEW sip_summary AS SELECT COUNT(*) AS n, MAX(id) AS last_id FROM sip_mandates;"
+        Files.write(files.resolve("catalog-r/R__product_summary.sql"),
+                "CREATE OR ALTER VIEW product_summary AS SELECT COUNT(*) AS n, MAX(id) AS last_id FROM products;"
                         .getBytes(StandardCharsets.UTF_8));
-        assertThat(schemora(shared, "sip-service", sip).migrate().getAppliedMigrations())
-                .containsExactly("R__sip_summary.sql");
+        assertThat(schemora(shared, "catalog-service", catalog).migrate().getAppliedMigrations())
+                .containsExactly("R__product_summary.sql");
 
-        assertThat(schemora(shared, "x", sip).history()).filteredOn(HistoryEntry::isRepeatable).hasSize(4);
+        assertThat(schemora(shared, "x", catalog).history()).filteredOn(HistoryEntry::isRepeatable).hasSize(4);
         assertThatThrownBy(() -> {
             try (Connection c = shared.getConnection(); Statement st = c.createStatement()) {
                 st.execute("INSERT INTO schemora_history (service_name, version, description, type, script, status) "
-                        + "VALUES ('sip-service', '1', 'dup', 'SQL', 'V1__dup.sql', 'SUCCESS')");
+                        + "VALUES ('catalog-service', '1', 'dup', 'SQL', 'V1__dup.sql', 'SUCCESS')");
             }
         }).hasMessageContaining("duplicate key");
     }
 
     @Test
     void a5_manyPodsAtOnceApplyEachMigrationExactlyOnce() throws Exception {
-        final String[] services = {"kyc-service", "sip-service", "order-service"};
+        final String[] services = {"customer-service", "catalog-service", "order-service"};
         final List<String> locations = new ArrayList<String>();
         for (String s : services) {
             String t = s.replace("-service", "") + "_t";
@@ -180,7 +180,7 @@ class SchemoraSqlServerTest {
 
     @Test
     void killedPodNeverLeavesAStuckLock() throws Exception {
-        schemora(shared, "sip-service", sip()).migrate();
+        schemora(shared, "catalog-service", catalog()).migrate();
         Connection crashingPod = shared.getConnection();
         DatabaseLock held = new SqlServerDialect().acquireLock(crashingPod, "schemora:schemora_history",
                 Duration.ofSeconds(5));
@@ -214,8 +214,8 @@ class SchemoraSqlServerTest {
     @Test
     void failedMigrationIsRolledBackCompletelyAndRetriedAfterFix() throws Exception {
         String location = folder(files, "orders-tx",
-                "V1__create_mf_orders.sql", "CREATE TABLE mf_orders (id BIGINT PRIMARY KEY);",
-                "V2__broken.sql", "CREATE TABLE redemption_audit (id INT);\nALTER TABLE mf_ordrs ADD x INT;");
+                "V1__create_purchase_orders.sql", "CREATE TABLE purchase_orders (id BIGINT PRIMARY KEY);",
+                "V2__broken.sql", "CREATE TABLE redemption_audit (id INT);\nALTER TABLE purchase_ordrs ADD x INT;");
 
         assertThatThrownBy(() -> schemora(shared, "order-service", location).migrate())
                 .hasMessageContaining("failed at statement #2 of 2")
@@ -232,24 +232,24 @@ class SchemoraSqlServerTest {
 
     @Test
     void storedProcedureTriggerAndGoBatches() throws SQLException {
-        String location = folder(files, "nav-proc",
-                "V1__create_nav.sql", "CREATE TABLE nav_history (\n"
-                        + "  code NVARCHAR(20) NOT NULL,\n  nav DECIMAL(12,4) NOT NULL,\n"
+        String location = folder(files, "price-proc",
+                "V1__create_price_history.sql", "CREATE TABLE price_history (\n"
+                        + "  code NVARCHAR(20) NOT NULL,\n  price DECIMAL(12,4) NOT NULL,\n"
                         + "  updated_on DATETIME2 NULL\n);\nGO\n",
-                "V2__proc.sql", "CREATE OR ALTER PROCEDURE dbo.add_nav @c NVARCHAR(20), @n DECIMAL(12,4)\nAS\n"
-                        + "BEGIN\n  SET NOCOUNT ON;\n  INSERT INTO nav_history (code, nav) VALUES (@c, @n);\nEND;\n"
+                "V2__proc.sql", "CREATE OR ALTER PROCEDURE dbo.add_price @c NVARCHAR(20), @n DECIMAL(12,4)\nAS\n"
+                        + "BEGIN\n  SET NOCOUNT ON;\n  INSERT INTO price_history (code, price) VALUES (@c, @n);\nEND;\n"
                         + "GO\n"
-                        + "CREATE TRIGGER nav_touch ON nav_history AFTER INSERT AS\n"
+                        + "CREATE TRIGGER price_touch ON price_history AFTER INSERT AS\n"
                         + "BEGIN\n  SET NOCOUNT ON;\n"
-                        + "  UPDATE h SET updated_on = SYSUTCDATETIME() FROM nav_history h\n"
+                        + "  UPDATE h SET updated_on = SYSUTCDATETIME() FROM price_history h\n"
                         + "  JOIN inserted i ON i.code = h.code;\nEND\n"
                         + "GO\n"
-                        + "EXEC dbo.add_nav N'INF209K01VN2', 52.1834;\n"
-                        + "EXEC dbo.add_nav @c = N'INF846K01EW2', @n = 31.07;\n");
+                        + "EXEC dbo.add_price N'SKU-1001', 52.1834;\n"
+                        + "EXEC dbo.add_price @c = N'SKU-2002', @n = 31.07;\n");
 
-        assertThat(schemora(shared, "nav-service", location).migrate().getAppliedMigrations()).hasSize(2);
+        assertThat(schemora(shared, "pricing-service", location).migrate().getAppliedMigrations()).hasSize(2);
         try (Connection c = shared.getConnection(); Statement st = c.createStatement();
-             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM nav_history WHERE updated_on IS NOT NULL")) {
+             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM price_history WHERE updated_on IS NOT NULL")) {
             rs.next();
             assertThat(rs.getInt(1)).isEqualTo(2);
         }
@@ -257,10 +257,10 @@ class SchemoraSqlServerTest {
 
     @Test
     void a3_flywayHistoryOnSqlServerIsTakenOver() {
-        String location = sip();
+        String location = catalog();
         Flyway.configure().dataSource(shared).locations(location).load().migrate();
 
-        MigrateResult result = schemora(shared, "sip-service", location).migrate();
+        MigrateResult result = schemora(shared, "catalog-service", location).migrate();
 
         assertThat(result.getAppliedMigrations()).isEmpty();
         assertThat(schemora(shared, "x", location).history()).extracting(HistoryEntry::getType)
@@ -272,7 +272,7 @@ class SchemoraSqlServerTest {
         try (Connection c = shared.getConnection(); Statement st = c.createStatement()) {
             st.execute("CREATE SCHEMA platform_meta");
         }
-        Schemora.builder().dataSource(shared).serviceName("sip-service").locations(sip())
+        Schemora.builder().dataSource(shared).serviceName("catalog-service").locations(catalog())
                 .historySchema("platform_meta").build().migrate();
 
         assertThat(Schemora.builder().dataSource(shared).serviceName("x").historySchema("platform_meta").build()

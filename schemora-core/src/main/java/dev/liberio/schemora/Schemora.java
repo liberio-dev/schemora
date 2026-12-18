@@ -3,6 +3,7 @@ package dev.liberio.schemora;
 import dev.liberio.schemora.internal.db.DatabaseLock;
 import dev.liberio.schemora.internal.db.Dialect;
 import dev.liberio.schemora.internal.db.Dialects;
+import dev.liberio.schemora.internal.db.DriverManagerDataSource;
 import dev.liberio.schemora.internal.db.HistoryTable;
 import dev.liberio.schemora.internal.engine.MigrationExecutor;
 import dev.liberio.schemora.internal.engine.MigrationPlan;
@@ -63,6 +64,8 @@ public final class Schemora {
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,62}");
 
     private final DataSource dataSource;
+    /** Database user of the separate migration connection, or null when migrating through the given DataSource. */
+    private final String migrationUser;
     private final String serviceName;
     private final List<String> locations;
     private final String historySchema;
@@ -79,6 +82,7 @@ public final class Schemora {
 
     private Schemora(Builder b) {
         this.dataSource = b.dataSource;
+        this.migrationUser = b.migrationUser;
         this.serviceName = b.serviceName;
         this.locations = Collections.unmodifiableList(new ArrayList<String>(b.locations));
         this.historySchema = b.historySchema;
@@ -108,6 +112,10 @@ public final class Schemora {
      */
     public MigrateResult migrate() {
         final List<ResolvedMigration> resolved = MigrationResolver.resolve(locations, classLoader);
+        if (migrationUser != null) {
+            LOG.info("Schemora: service '" + serviceName + "' migrates as database user '" + migrationUser
+                    + "' (separate migration credentials; the application keeps its own connection).");
+        }
         return withConnection(new Work<MigrateResult>() {
             @Override
             public MigrateResult run(Connection connection, Dialect dialect, HistoryTable history) throws SQLException {
@@ -368,6 +376,7 @@ public final class Schemora {
     /** Builds a {@link Schemora}. Only {@code dataSource} and {@code serviceName} are required. */
     public static final class Builder {
         private DataSource dataSource;
+        private String migrationUser;
         private String serviceName;
         private List<String> locations = Collections.singletonList(DEFAULT_LOCATION);
         private String historySchema;
@@ -386,9 +395,27 @@ public final class Schemora {
         private Builder() {
         }
 
-        /** The database to migrate. Required. */
+        /** The database to migrate. Required, unless {@link #dataSource(String, String, String)} is used. */
         public Builder dataSource(DataSource dataSource) {
             this.dataSource = dataSource;
+            this.migrationUser = null;
+            return this;
+        }
+
+        /**
+         * Migrate through a connection of its own, with credentials that differ from the application's. Use a
+         * database user that may change the schema here, and give the application a user that may only read and
+         * write data: then a compromised application cannot alter or drop tables. A new connection is opened per
+         * run and closed afterwards; there is no pool. The JDBC driver must be on the class path.
+         *
+         * @param url      JDBC URL of the database, e.g. {@code jdbc:postgresql://db:5432/app}. Required.
+         * @param user     database user that runs the migrations; null to let the driver decide
+         * @param password its password; null for none
+         */
+        public Builder dataSource(String url, String user, String password) {
+            String jdbcUrl = blankToNull(url);
+            this.migrationUser = blankToNull(user);
+            this.dataSource = jdbcUrl == null ? null : new DriverManagerDataSource(jdbcUrl, migrationUser, password);
             return this;
         }
 
@@ -500,7 +527,8 @@ public final class Schemora {
         public Schemora build() {
             List<String> problems = new ArrayList<String>();
             if (dataSource == null) {
-                problems.add("dataSource is required");
+                problems.add("dataSource is required (or a JDBC url, user and password for a separate migration "
+                        + "connection)");
             }
             if (serviceName == null || serviceName.trim().isEmpty()) {
                 problems.add("serviceName is required (for example the value of spring.application.name)");
